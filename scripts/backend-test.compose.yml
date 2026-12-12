@@ -1,0 +1,27 @@
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+  keycloak:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:18080:8080"
+    environment:
+      KC_HOSTNAME: http://localhost:18080
+  auth-service:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  product-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  order-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  apisix:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:19080:9080"

@@ -1,0 +1,40 @@
+@import "tailwindcss";
+@import "../../../../packages/ui/src/theme.css";
+
+/* Scan the shared UI package so its Tailwind classes are not purged. */
+@source "../../../../packages/ui/src";
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-navy);
+  font-family: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  background-color: var(--color-primary-200);
+  color: var(--color-navy);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Line clamp utility */
+.line-clamp-1 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.line-clamp-2 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

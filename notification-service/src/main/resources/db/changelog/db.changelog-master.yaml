@@ -1,0 +1,20 @@
+databaseChangeLog:
+  - changeSet:
+      id: notification-service-0001-schema
+      author: duot-store
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE IF NOT EXISTS notification_logs (
+                id bigserial PRIMARY KEY,
+                recipient varchar(255) NOT NULL,
+                recipient_email varchar(255) NOT NULL,
+                event_type varchar(40) NOT NULL DEFAULT 'GENERAL',
+                subject varchar(255) NOT NULL,
+                body text NOT NULL,
+                status varchar(24) NOT NULL DEFAULT 'SENT',
+                error_message varchar(500),
+                created_at timestamptz NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notification_logs (recipient, created_at DESC);

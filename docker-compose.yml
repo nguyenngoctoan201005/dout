@@ -1,0 +1,415 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: postgres
+    environment:
+      POSTGRES_DB: ecommerce
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - ecommerce-network
+
+  db-provision:
+    image: pgvector/pgvector:pg16
+    entrypoint: ["sh", "/scripts/provision-roles.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
+      PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+      PROMOTION_DB_PASSWORD: ${PROMOTION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
+      WARRANTY_DB_PASSWORD: ${WARRANTY_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
+    volumes:
+      - ./docker/postgres/provision-roles.sh:/scripts/provision-roles.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ecommerce-network
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: keycloak
+    command: start-dev --http-port=8080 --import-realm
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:8080
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_PORT: 5432
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: duot_identity
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - ./docker/keycloak/import:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    networks:
+      - ecommerce-network
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: mailpit
+    ports:
+      - "127.0.0.1:8025:8025"   # Web UI inbox
+    networks:
+      - ecommerce-network
+
+  apisix:
+    image: apache/apisix:3.9.1-debian
+    container_name: apisix
+    ports:
+      - "127.0.0.1:9081:9080"   # client-facing proxy
+      - "127.0.0.1:9091:9091"   # prometheus metrics
+    volumes:
+      - ./deploy/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./deploy/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    networks:
+      - ecommerce-network
+
+  auth-service:
+    image: duot-store-local/auth-service:dev
+    build: ./auth-service
+    pull_policy: never
+    container_name: auth-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KEYCLOAK_PUBLIC_SERVER_URL: ${KEYCLOAK_PUBLIC_SERVER_URL:-http://localhost:8080}
+      SSO_BACKEND_CALLBACK_URL: http://localhost:9081/api/v1/auth/callback
+      SSO_DEFAULT_FRONTEND_REDIRECT: http://localhost:3000/auth/callback
+      SSO_ALLOWED_REDIRECT_URIS: http://localhost:3000/auth/callback,http://localhost:3001/auth/callback
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/authservice
+      POSTGRES_USER: duot_auth
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    networks:
+      - ecommerce-network
+
+  product-service:
+    image: duot-store-local/product-service:dev
+    build: ./product-service
+    pull_policy: never
+    container_name: product-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      DUOT_STORE_INVENTORY_URL: http://inventory-service:8085/inventory
+      DUOT_STORE_AI_URL: http://ai-service:8092/ai
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_LIQUIBASE_CONTEXTS: local-demo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/productservice
+      POSTGRES_USER: duot_product
+      POSTGRES_PASSWORD: ${PRODUCT_DB_PASSWORD}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    networks:
+      - ecommerce-network
+
+  inventory-service:
+    image: duot-store-local/inventory-service:dev
+    build: ./inventory-service
+    pull_policy: never
+    container_name: inventory-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      DUOT_STORE_PRODUCT_URL: http://product-service:8086/product
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventoryservice
+      POSTGRES_USER: duot_inventory
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    networks:
+      - ecommerce-network
+
+  promotion-service:
+    image: duot-store-local/promotion-service:dev
+    build: ./promotion-service
+    pull_policy: never
+    container_name: promotion-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/promotionservice
+      POSTGRES_USER: duot_promotion
+      POSTGRES_PASSWORD: ${PROMOTION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    networks:
+      - ecommerce-network
+
+  payment-service:
+    image: duot-store-local/payment-service:dev
+    build: ./payment-service
+    pull_policy: never
+    container_name: payment-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      DUOT_STORE_PAYMENT_WEBHOOK_SECRET: ${DUOT_STORE_PAYMENT_WEBHOOK_SECRET:-${DUOT_STORE_STOCK_KEY}}
+      DUOT_STORE_ORDER_URL: http://order-service:8084/order
+      DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paymentservice
+      POSTGRES_USER: duot_payment
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    networks:
+      - ecommerce-network
+
+  order-service:
+    image: duot-store-local/order-service:dev
+    build: ./order-service
+    pull_policy: never
+    container_name: order-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_ORDER_RECOVERY_DELAY_MS: "5000"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      DUOT_STORE_INVENTORY_URL: http://inventory-service:8085/inventory
+      DUOT_STORE_AI_URL: http://ai-service:8092/ai
+      DUOT_STORE_PROMOTION_URL: http://promotion-service:8087/promotion
+      DUOT_STORE_PAYMENT_URL: http://payment-service:8089/payment
+      DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orderservice
+      POSTGRES_USER: duot_order
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    networks:
+      - ecommerce-network
+
+  warranty-service:
+    image: duot-store-local/warranty-service:dev
+    build: ./warranty-service
+    pull_policy: never
+    container_name: warranty-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      DUOT_STORE_ORDER_URL: http://order-service:8084/order
+      DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/warrantyservice
+      POSTGRES_USER: duot_warranty
+      POSTGRES_PASSWORD: ${WARRANTY_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    networks:
+      - ecommerce-network
+
+  notification-service:
+    image: duot-store-local/notification-service:dev
+    build: ./notification-service
+    pull_policy: never
+    container_name: notification-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 45s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notificationservice
+      POSTGRES_USER: duot_notification
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    networks:
+      - ecommerce-network
+
+  ai-service:
+    image: duot-store-local/ai-service:dev
+    build: ./ai-service
+    pull_policy: never
+    container_name: ai-service
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
+      start_period: 50s
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    environment:
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_ENDPOINT_HEALTH_GROUP_READINESS_INCLUDE: readinessState,db
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
+      DUOT_STORE_PRODUCT_URL: http://product-service:8086/product
+      DUOT_STORE_PROMOTION_URL: http://promotion-service:8087/promotion
+      DUOT_STORE_ORDER_URL: http://order-service:8084/order
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-not-configured}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.0-flash-001}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-bge-m3:latest}
+      JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/aiservice
+      POSTGRES_USER: duot_ai
+      POSTGRES_PASSWORD: ${AI_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+      product-service:
+        condition: service_started
+    networks:
+      - ecommerce-network
+
+  frontend:
+    image: duot-store-local/frontend:dev
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    pull_policy: never
+    container_name: frontend
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3001:3001"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: http://localhost:9081
+      CATALOG_API_ORIGIN: http://apisix:9080
+    depends_on:
+      apisix:
+        condition: service_started
+    networks:
+      - ecommerce-network
+
+networks:
+  ecommerce-network:
+    driver: bridge
+volumes:
+  postgres_data:

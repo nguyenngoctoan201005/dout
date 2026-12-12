@@ -1,0 +1,57 @@
+server:
+  port: 8087
+  shutdown: graceful
+  servlet:
+    context-path: /promotion
+---
+spring:
+  application:
+    name: PROMOTION-SERVICE
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/promotionservice}
+    username: ${POSTGRES_USER:}
+    password: ${POSTGRES_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  liquibase:
+    enabled: true
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8080/realms/ecommerce}
+---
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9000}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: ${HEALTH_SHOW_DETAILS:never}
+---
+ecommerce:
+  security:
+    enabled: ${ECOMMERCE_SECURITY_ENABLED:true}
+    csrf-disabled: ${ECOMMERCE_SECURITY_CSRF_DISABLED:true}
+    stateless-session: ${ECOMMERCE_SECURITY_STATELESS_SESSION:true}
+    public-paths:
+      - /api/vouchers/validate
+      - /internal/vouchers/**
+  cors:
+    enabled: ${ECOMMERCE_CORS_ENABLED:false}
+  i18n:
+    basenames:
+      - classpath:messages/common-messages
+    default-locale: vi
+  openapi:
+    title: Promotion Service API
+    version: v1
+    description: Discount vouchers, campaign eligibility, and atomic redemption

@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - changeSet:
+      id: payment-service-0001-schema
+      author: duot-store
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE IF NOT EXISTS payment_transactions (
+                id bigserial PRIMARY KEY,
+                order_id integer NOT NULL UNIQUE,
+                owner varchar(255) NOT NULL,
+                method varchar(24) NOT NULL,
+                amount numeric NOT NULL,
+                status varchar(24) NOT NULL DEFAULT 'UNPAID',
+                payment_ref varchar(128),
+                created_at timestamptz NOT NULL DEFAULT now(),
+                updated_at timestamptz NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_payment_tx_owner ON payment_transactions (owner, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_payment_tx_status ON payment_transactions (status, created_at DESC);

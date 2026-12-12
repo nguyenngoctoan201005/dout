@@ -1,0 +1,58 @@
+@import "tailwindcss";
+@import "../../../../packages/ui/src/theme.css";
+
+/* Scan the shared UI package so its Tailwind classes are not purged. */
+@source "../../../../packages/ui/src";
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-navy);
+  font-family: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  background-color: var(--color-primary-200);
+  color: var(--color-navy);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Line clamp utility */
+.line-clamp-1 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.line-clamp-2 {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Horizontal scroll rows (flash sale, carousels) without a visible scrollbar. */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle marquee for the top announcement bar. */
+@keyframes brand-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.animate-brand-pulse {
+  animation: brand-pulse 1.4s ease-in-out infinite;
+}

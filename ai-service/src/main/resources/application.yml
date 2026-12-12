@@ -1,0 +1,109 @@
+server:
+  port: 8092
+  shutdown: graceful
+  servlet:
+    context-path: /ai
+---
+spring:
+  application:
+    name: AI-SERVICE
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/aiservice}
+    username: ${POSTGRES_USER:}
+    password: ${POSTGRES_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  liquibase:
+    enabled: true
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8080/realms/ecommerce}
+  ai:
+    model:
+      chat: openai
+      embedding: ollama
+      image: none
+      moderation: none
+      audio:
+        transcription: none
+        speech: none
+    openai:
+      base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api}
+      api-key: ${OPENROUTER_API_KEY:not-configured}
+      chat:
+        completions-path: /v1/chat/completions
+        options:
+          model: ${OPENROUTER_MODEL:google/gemini-2.0-flash-001}
+          temperature: 0.3
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
+      embedding:
+        options:
+          model: ${OLLAMA_EMBEDDING_MODEL:bge-m3:latest}
+    vectorstore:
+      pgvector:
+        dimensions: 1024
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        initialize-schema: false
+        schema-name: public
+        table-name: vector_store
+---
+duot:
+  store:
+    stock:
+      key: ${DUOT_STORE_STOCK_KEY:}
+    product:
+      url: ${DUOT_STORE_PRODUCT_URL:http://product-service:8086/product}
+    promotion:
+      url: ${DUOT_STORE_PROMOTION_URL:http://promotion-service:8087/promotion}
+    order:
+      url: ${DUOT_STORE_ORDER_URL:http://order-service:8084/order}
+    ai:
+      openrouter-api-key: ${OPENROUTER_API_KEY:}
+      openrouter-model: ${OPENROUTER_MODEL:}
+      openrouter-base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api}
+      ollama-base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
+      ollama-embedding-model: ${OLLAMA_EMBEDDING_MODEL:bge-m3:latest}
+      auto-index-on-startup: ${DUOT_AI_AUTO_INDEX:true}
+---
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9000}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: ${HEALTH_SHOW_DETAILS:never}
+---
+ecommerce:
+  security:
+    enabled: ${ECOMMERCE_SECURITY_ENABLED:true}
+    csrf-disabled: ${ECOMMERCE_SECURITY_CSRF_DISABLED:true}
+    stateless-session: ${ECOMMERCE_SECURITY_STATELESS_SESSION:true}
+    public-paths:
+      - /api/ai/chat
+      - /api/ai/chat/stream
+      - /api/ai/compare
+      - /api/ai/products/*/insights
+      - /api/ai/status
+      - /internal/ai/**
+  cors:
+    enabled: ${ECOMMERCE_CORS_ENABLED:false}
+  i18n:
+    basenames:
+      - classpath:messages/common-messages
+    default-locale: vi
+  openapi:
+    title: AI Service API
+    version: v1
+    description: Spring AI RAG laptop advisor powered by OpenRouter LLM, Ollama bge-m3 embeddings, and PostgreSQL pgvector

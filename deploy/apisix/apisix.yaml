@@ -1,0 +1,296 @@
+upstreams:
+- id: 1
+  type: roundrobin
+  retries: 2
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    auth-service:8088: 1
+- id: 2
+  type: roundrobin
+  retries: 2
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    product-service:8086: 1
+- id: 3
+  type: roundrobin
+  retries: 1
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    order-service:8084: 1
+- id: 4
+  type: roundrobin
+  retries: 2
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    inventory-service:8085: 1
+- id: 5
+  type: roundrobin
+  retries: 2
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    promotion-service:8087: 1
+- id: 6
+  type: roundrobin
+  retries: 1
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    payment-service:8089: 1
+- id: 7
+  type: roundrobin
+  retries: 2
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    warranty-service:8090: 1
+- id: 8
+  type: roundrobin
+  retries: 2
+  retry_timeout: 5
+  timeout:
+    connect: 3
+    send: 10
+    read: 15
+  nodes:
+    notification-service:8091: 1
+- id: 9
+  type: roundrobin
+  retries: 1
+  retry_timeout: 5
+  timeout:
+    connect: 5
+    send: 15
+    read: 180
+  nodes:
+    ai-service:8092: 1
+global_rules:
+- id: 1
+  plugins:
+    prometheus: {}
+    request-id:
+      header_name: X-Request-Id
+      include_in_response: true
+      algorithm: uuid
+    client-control:
+      max_body_size: 1048576
+    response-rewrite:
+      headers:
+        set:
+          X-Content-Type-Options: nosniff
+          X-Frame-Options: DENY
+          Referrer-Policy: strict-origin-when-cross-origin
+    cors:
+      allow_origins: http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001,http://ecommerce.local,http://admin.ecommerce.local,http://ecommerce.local:9090
+      allow_methods: GET,POST,PUT,DELETE,PATCH,OPTIONS
+      allow_headers: Authorization,Content-Type,X-Requested-With,Idempotency-Key,X-Correlation-Id
+      expose_headers: X-Correlation-Id,X-Request-Id
+      max_age: 3600
+    limit-count:
+      count: 1200
+      time_window: 60
+      rejected_code: 429
+      key_type: var
+      key: remote_addr
+      policy: local
+routes:
+- id: auth-public
+  upstream_id: 1
+  uri: /api/v1/auth/*
+  plugins:
+    limit-count:
+      count: 60
+      time_window: 60
+      rejected_code: 429
+      key_type: var
+      key: remote_addr
+      policy: local
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /auth/$1
+- id: product-catalog
+  upstream_id: 2
+  uris:
+  - /api/categories
+  - /api/categories/*
+  - /api/products
+  - /api/products/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /product/$1
+- id: inventory-api
+  upstream_id: 4
+  uris:
+  - /api/inventory
+  - /api/inventory/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /inventory/$1
+- id: promotion-vouchers
+  upstream_id: 5
+  uris:
+  - /api/vouchers
+  - /api/vouchers/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /promotion/$1
+- id: payment-api
+  upstream_id: 6
+  priority: 10
+  uris:
+  - /api/payments
+  - /api/payments/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /payment/$1
+- id: payment-webhook-compat
+  upstream_id: 6
+  priority: 20
+  uri: /api/orders/payments/webhook
+  plugins:
+    proxy-rewrite:
+      uri: /payment/api/payments/webhook
+- id: warranty-api
+  upstream_id: 7
+  priority: 10
+  uris:
+  - /api/warranties
+  - /api/warranties/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /warranty/$1
+- id: warranty-compat
+  upstream_id: 7
+  priority: 20
+  uris:
+  - /api/orders/warranties
+  - /api/orders/warranties/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/api/orders/warranties(.*)
+      - /warranty/api/warranties$1
+- id: notification-api
+  upstream_id: 8
+  uris:
+  - /api/notifications
+  - /api/notifications/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /notification/$1
+- id: ai-api
+  upstream_id: 9
+  uris:
+  - /api/ai
+  - /api/ai/*
+  plugins:
+    limit-count:
+      count: 120
+      time_window: 60
+      rejected_code: 429
+      key_type: var
+      key: remote_addr
+      policy: local
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /ai/$1
+- id: openapi-auth
+  upstream_id: 1
+  uri: /auth/v3/api-docs/*
+- id: openapi-product
+  upstream_id: 2
+  uri: /product/v3/api-docs/*
+- id: openapi-order
+  upstream_id: 3
+  uri: /order/v3/api-docs/*
+- id: openapi-inventory
+  upstream_id: 4
+  uri: /inventory/v3/api-docs/*
+- id: openapi-promotion
+  upstream_id: 5
+  uri: /promotion/v3/api-docs/*
+- id: openapi-payment
+  upstream_id: 6
+  uri: /payment/v3/api-docs/*
+- id: openapi-warranty
+  upstream_id: 7
+  uri: /warranty/v3/api-docs/*
+- id: openapi-notification
+  upstream_id: 8
+  uri: /notification/v3/api-docs/*
+- id: openapi-ai
+  upstream_id: 9
+  uri: /ai/v3/api-docs/*
+- id: auth-users
+  upstream_id: 1
+  uris:
+  - /api/v1/users
+  - /api/v1/users/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /auth/$1
+- id: auth-roles
+  upstream_id: 1
+  uris:
+  - /api/v1/roles
+  - /api/v1/roles/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /auth/$1
+- id: order-orders
+  upstream_id: 3
+  priority: 1
+  uris:
+  - /api/orders
+  - /api/orders/*
+  - /api/cart
+  - /api/cart/*
+  plugins:
+    proxy-rewrite:
+      regex_uri:
+      - ^/(.*)
+      - /order/$1
+#END

@@ -1,0 +1,10 @@
+CREATE DATABASE keycloak;
+CREATE DATABASE authservice;
+CREATE DATABASE productservice;
+CREATE DATABASE inventoryservice;
+CREATE DATABASE promotionservice;
+CREATE DATABASE paymentservice;
+CREATE DATABASE orderservice;
+CREATE DATABASE warrantyservice;
+CREATE DATABASE notificationservice;
+CREATE DATABASE aiservice;
