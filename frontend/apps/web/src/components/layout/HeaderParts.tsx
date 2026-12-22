@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { FileText } from "lucide-react";
+import { BrandLogo } from "@ecommerce/ui";
 import { useCategories } from "@/hooks";
 import { Link } from "@/i18n/navigation";
 
@@ -33,13 +34,8 @@ export function TopBar() {
 
 export function Logo({ light = false }: { light?: boolean }) {
   return (
-    <Link href="/" className="group flex items-center gap-2.5 flex-shrink-0">
-      <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-md shadow-sky-500/25 group-hover:scale-105 transition-transform">
-        <svg className="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
-      </div>
-      <span className={light ? "text-xl font-extrabold tracking-tight text-white" : "text-xl font-extrabold tracking-tight text-navy"}>
-        DuoT <span className={light ? "text-sky-300" : "bg-gradient-to-r from-sky-500 to-blue-600 bg-clip-text text-transparent"}>Store</span>
-      </span>
+    <Link href="/" className="group flex items-center flex-shrink-0" aria-label="DuoT Store">
+      <BrandLogo light={light} />
     </Link>
   );
 }

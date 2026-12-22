@@ -6,6 +6,7 @@ import {
   Tag, ShieldCheck, Ticket, LogOut, Menu, X, ChevronRight,
 } from "lucide-react";
 import { useAuthStore } from "@ecommerce/lib/store";
+import { BrandLogo } from "@ecommerce/ui";
 import { useState } from "react";
 import { getStorefrontUrl } from "@ecommerce/lib/navigation";
 import { cn } from "@ecommerce/lib/utils";
@@ -42,14 +43,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <div className={s.root}>
       <aside className={cn(s.sidebarBase, sidebarOpen ? s.sidebarOpen : s.sidebarClosed)}>
         <div className={s.brandBox}>
-          <Link href="/admin/dashboard" className={s.brand}>
-            <div className={s.brandLogo}>
-              <Package className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <p className={s.brandName}>{t("brand")}</p>
-              <p className={s.brandSub}>{t("brandSub")}</p>
-            </div>
+          <Link href="/admin/dashboard" className={`group ${s.brand}`} aria-label="DuoT Store Admin">
+            <BrandLogo subtitle={t("brandSub")} />
           </Link>
         </div>
 

@@ -1,4 +1,5 @@
 import { useTranslations } from "next-intl";
+import { BrandMark } from "@ecommerce/ui";
 import { Link } from "@/i18n/navigation";
 import { footerStyles as s } from "./footer.styles";
 
@@ -11,7 +12,10 @@ export default function Footer() {
       <div className={s.inner}>
         <div className={s.sections}>
           <section aria-labelledby="footer-about">
-            <h2 id="footer-about" className={s.brand}>{footer("introTitle")}</h2>
+            <h2 id="footer-about" className={`${s.brand} flex items-center gap-2`}>
+              <BrandMark size={28} />
+              <span>{footer("introTitle")}</span>
+            </h2>
             <p className={s.description}>{footer("introDescription")}</p>
           </section>
 

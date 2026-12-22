@@ -8,3 +8,4 @@ export { SearchBar } from "./components/SearchBar";
 export { EmptyState, LoadingSkeleton, Spinner } from "./components/EmptyState";
 export { DataTable } from "./components/DataTable";
 export { Toaster } from "./components/Toaster";
+export { BrandLogo, BrandMark } from "./components/BrandLogo";
