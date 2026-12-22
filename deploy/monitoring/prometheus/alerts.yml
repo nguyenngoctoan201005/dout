@@ -1,0 +1,71 @@
+groups:
+  - name: duot-store-availability
+    rules:
+      - alert: MicroserviceDown
+        expr: up{job="duot-microservices"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Microservice {{ $labels.service }} is DOWN"
+          description: "Prometheus cannot scrape {{ $labels.service }} ({{ $labels.instance }}) for more than 30 seconds."
+
+      - alert: ApiGatewayDown
+        expr: up{job="apisix"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Apache APISIX API Gateway is DOWN"
+          description: "Prometheus cannot scrape APISIX metrics endpoint for more than 30 seconds."
+
+  - name: duot-store-performance
+    rules:
+      - alert: HighHttp5xxErrorRate
+        expr: |
+          (
+            sum by (service) (rate(http_server_requests_seconds_count{job="duot-microservices",status=~"5.."}[5m]))
+            /
+            clamp_min(sum by (service) (rate(http_server_requests_seconds_count{job="duot-microservices"}[5m])), 0.001)
+          ) > 0.05
+          and
+          sum by (service) (rate(http_server_requests_seconds_count{job="duot-microservices"}[5m])) > 0.1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.service }}"
+          description: "More than 5% of HTTP requests on {{ $labels.service }} returned 5xx over the last 5 minutes."
+
+      - alert: HighGatewayLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le, route) (rate(apisix_http_latency_bucket{type="request"}[5m]))) > 2000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High p95 latency on route {{ $labels.route }}"
+          description: "APISIX p95 request latency on route {{ $labels.route }} exceeded 2000ms."
+
+      - alert: HighJvmHeapUsage
+        expr: |
+          (
+            sum by (service) (jvm_memory_used_bytes{job="duot-microservices",area="heap"})
+            /
+            clamp_min(sum by (service) (jvm_memory_max_bytes{job="duot-microservices",area="heap"}), 1)
+          ) > 0.85
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High JVM Heap usage on {{ $labels.service }}"
+          description: "JVM heap memory utilization on {{ $labels.service }} has exceeded 85% for 2 minutes."
+
+      - alert: HikariPoolPendingConnections
+        expr: hikaricp_connections_pending{job="duot-microservices"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DB connection pool saturation on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} has pending threads waiting for a PostgreSQL connection."

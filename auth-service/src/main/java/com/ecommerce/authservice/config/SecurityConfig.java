@@ -18,7 +18,7 @@ public class SecurityConfig {
 
     private static final String[] PUBLIC_ENDPOINTS = {
             "/v3/api-docs/**", "/swagger-ui/**", "/swagger-resources/**",
-            "/actuator/health", "/actuator/health/**", "/actuator/info",
+            "/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus",
             ApiPaths.AUTH + "/signup",
             // SSO (backend-mediated Authorization Code + PKCE flow)
             ApiPaths.AUTH + "/login",

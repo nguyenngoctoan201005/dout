@@ -1,0 +1,57 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: duot-store-local
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: apisix
+    metrics_path: /apisix/prometheus/metrics
+    static_configs:
+      - targets: ["apisix:9091"]
+        labels:
+          service: apisix
+
+  - job_name: duot-microservices
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["auth-service:9000"]
+        labels:
+          service: auth-service
+      - targets: ["product-service:9000"]
+        labels:
+          service: product-service
+      - targets: ["inventory-service:9000"]
+        labels:
+          service: inventory-service
+      - targets: ["promotion-service:9000"]
+        labels:
+          service: promotion-service
+      - targets: ["payment-service:9000"]
+        labels:
+          service: payment-service
+      - targets: ["order-service:9000"]
+        labels:
+          service: order-service
+      - targets: ["warranty-service:9000"]
+        labels:
+          service: warranty-service
+      - targets: ["notification-service:9000"]
+        labels:
+          service: notification-service
+      - targets: ["ai-service:9000"]
+        labels:
+          service: ai-service

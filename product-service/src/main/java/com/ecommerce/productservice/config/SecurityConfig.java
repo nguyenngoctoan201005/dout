@@ -29,7 +29,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()
                         .requestMatchers("/api/products/*/reviews", "/api/products/*/reviews/**").authenticated()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
-                                "/v3/api-docs/**", "/swagger-ui/**").permitAll()
+                                "/actuator/prometheus", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
                         .requestMatchers("/internal/products/**").permitAll()
                         .anyRequest().hasAuthority("ADMIN"))
                 .exceptionHandling(ex -> ex

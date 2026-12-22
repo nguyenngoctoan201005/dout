@@ -60,6 +60,9 @@ flowchart LR
 | `mailpit` | `8025` | — | Hộp thư SMTP local giúp xem trực tiếp toàn bộ email HTML hệ thống gửi ra. |
 | `kafka` | `9092` *(nội bộ)* | — | Apache Kafka 3.9 (KRaft): hàng đợi sự kiện cho `notification.events`, `inventory.stock.changed`, `product.catalog.changed` kèm Retry + DLT. |
 | `kafka-ui` | `8082` | — | Giao diện web giám sát trực tiếp các topic, message và consumer group của Kafka *(profile `tools`, bật bằng `docker compose --profile tools up -d kafka-ui`)*. |
+| `prometheus` | `9090` | — | Thu thập metrics từ 9 Spring Boot microservices (Micrometer `/actuator/prometheus`) và APISIX Gateway, đánh giá 6 alert rules *(profile `monitoring`)*. |
+| `grafana` | `3002` | — | Bảng điều khiển giám sát trực quan tích hợp sẵn dashboard `DuoT Store Overview` (RPS, 5xx, P95 latency, JVM heap, HikariCP) *(profile `monitoring`)*. |
+| `alertmanager` | `9093` | — | Gom nhóm và định tuyến cảnh báo từ Prometheus gửi email tự động sang Mailpit (`:8025`) *(profile `monitoring`)*. |
 | `postgres` | `5432` | 10 database tách biệt | `pgvector/pgvector:pg16` — tự động tạo DB, phân quyền và bật extension `vector` qua `db-provision` + Liquibase migrations. |
 
 Thư viện dùng chung nội bộ: `common-lib` gồm 5 module (`common-core`, `common-security`, `common-logging`, `common-keycloak`, `common-spring`).
@@ -70,7 +73,7 @@ Thư viện dùng chung nội bộ: `common-lib` gồm 5 module (`common-core`, 
 
 - **Backend**: Java 21, Spring Boot 3.3.5, Spring AI 1.0.0 (OpenAI/OpenRouter Chat + Ollama Embeddings + PgVectorStore), Spring Security OAuth2 Resource Server, Spring Data JPA, Spring JDBC, Spring Mail, Liquibase, Resilience4j 2.2.0, SpringDoc OpenAPI 2.6.0, Maven, JUnit 5, Mockito, JaCoCo 0.8.12.
 - **Frontend**: TypeScript 5, Next.js 16.2.7 (App Router), React 19.2.4, Tailwind CSS v4, Zustand 5, TanStack React Query 5, Axios, `next-intl`, Turborepo 2.3.3, pnpm 10.10.0, ESLint 9.
-- **AI & Hạ tầng**: PostgreSQL 16 + `pgvector`, Ollama (`bge-m3:latest`), OpenRouter API, Apache APISIX 3.9.1, Keycloak 26.0, Mailpit, Docker & Docker Compose, GitHub Actions (Trivy + Gitleaks).
+- **AI & Hạ tầng**: PostgreSQL 16 + `pgvector`, Ollama (`bge-m3:latest`), OpenRouter API, Apache APISIX 3.9.1, Keycloak 26.0, Apache Kafka 3.9 (KRaft), Spring Boot Actuator & Micrometer, Prometheus, Grafana, Alertmanager, Mailpit, Docker & Docker Compose, GitHub Actions (Trivy + Gitleaks).
 
 ---
 
@@ -128,6 +131,9 @@ docker compose ps
 | **Admin Portal (Quản trị)** | http://localhost:3001/admin/dashboard | `adminuser` / `adminpass` |
 | **Mailpit (Hộp thư Email)** | http://localhost:8025 | *(không cần đăng nhập)* |
 | **Kafka UI (Event Monitor)** | http://localhost:8082 | *(bật bằng `--profile tools`)* |
+| **Grafana (Dashboard Giám sát)** | http://localhost:3002 | `admin` / `admin` *(bật bằng `--profile monitoring`)* |
+| **Prometheus (Metrics & Rules)** | http://localhost:9090 | *(bật bằng `--profile monitoring`)* |
+| **Alertmanager (Cảnh báo → Mailpit)** | http://localhost:9093 | *(bật bằng `--profile monitoring`)* |
 | **APISIX API Gateway** | http://localhost:9081 | — |
 | **Keycloak Console** | http://localhost:8080 | Theo `KEYCLOAK_ADMIN` trong `.env` |
 
@@ -138,6 +144,12 @@ docker compose stop
 
 # Khởi động lại nhanh (không rebuild)
 docker compose up -d --pull never
+
+# Bật thêm stack giám sát (Prometheus + Grafana + Alertmanager)
+docker compose --profile monitoring up -d
+
+# Bật cả Kafka UI và stack giám sát
+docker compose --profile tools --profile monitoring up -d
 
 # Xóa toàn bộ container và dữ liệu DB để khởi tạo sạch từ đầu
 docker compose down -v

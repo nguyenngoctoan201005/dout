@@ -1,0 +1,20 @@
+global:
+  resolve_timeout: 2m
+  smtp_smarthost: "mailpit:1025"
+  smtp_from: "alertmanager@duotstore.local"
+  smtp_require_tls: false
+
+route:
+  receiver: mailpit-ops
+  group_by: ["alertname", "service", "severity"]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 15m
+
+receivers:
+  - name: mailpit-ops
+    email_configs:
+      - to: "ops@duotstore.local"
+        send_resolved: true
+        headers:
+          Subject: '[DuoT Alert - {{ .Status | toUpper }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.service }})'

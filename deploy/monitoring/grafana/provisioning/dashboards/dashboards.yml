@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: duot-store-dashboards
+    orgId: 1
+    folder: "DuoT Store"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
