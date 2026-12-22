@@ -41,7 +41,7 @@ flowchart LR
     AUTH & PROD & INV & PROMO & PAY & ORD & WAR & NOTIF & AI & KC --> PG[("PostgreSQL 16 + pgvector (10 DB tách biệt)")]
 ```
 
-### Danh sách thành phần (16 container trong Docker Compose)
+### Danh sách thành phần (15 container mặc định + 4 container profile `tools` / `monitoring`)
 
 | Thành phần | Cổng | Database & Role riêng | Trách nhiệm chính |
 | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ docker compose down -v
 
 ## 6. Kiểm thử (Testing)
 
-- **Backend unit test (15 module Maven, 77 unit test + JaCoCo coverage)**:
+- **Backend unit test (16 module Maven, 88 unit test + JaCoCo coverage)**:
   ```powershell
   docker run --rm --mount "type=bind,source=$((Get-Location).Path),target=/workspace" --mount type=volume,source=duot-store-maven-cache,target=/root/.m2 -w /workspace maven:3.9-eclipse-temurin-21 mvn -B -ntp verify
   ```
