@@ -1,2 +1,9 @@
-# Declare files that will always have LF line endings on checkout.
-*.sh text eol=lf
+# Normalize line endings across Windows/Linux/macOS for clean Git diffs.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary

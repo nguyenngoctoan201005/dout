@@ -71,6 +71,10 @@ build/
 **/.flattened-pom.xml
 .flattened-pom.xml
 
+### Python ###
+__pycache__/
+*.py[cod]
+
 # Local credentials & env files
 .env
 .env.*

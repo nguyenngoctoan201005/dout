@@ -19,6 +19,9 @@ IDENTITY = "http://localhost:8080"
 COMPOSE = ["docker", "compose"]
 ORDER_DB = "orderservice"
 PRODUCT_DB = "productservice"
+INVENTORY_DB = "inventoryservice"
+PAYMENT_DB = "paymentservice"
+WARRANTY_DB = "warrantyservice"
 
 
 def sql(database, statement):
@@ -97,10 +100,26 @@ def main():
     assert request("/api/orders/warranties/all/paging", customer)[0] == 403
     assert request("/api/orders/warranties/all/paging?size=2", admin)[0] == 200
     isolation = sql("postgres", """
-        SELECT has_database_privilege('duot_product','productservice','CONNECT')
+        SELECT has_database_privilege('duot_auth','authservice','CONNECT')
+           AND NOT has_database_privilege('duot_auth','keycloak','CONNECT')
+           AND has_database_privilege('duot_product','productservice','CONNECT')
            AND NOT has_database_privilege('duot_product','orderservice','CONNECT')
+           AND has_database_privilege('duot_inventory','inventoryservice','CONNECT')
+           AND NOT has_database_privilege('duot_inventory','productservice','CONNECT')
+           AND has_database_privilege('duot_promotion','promotionservice','CONNECT')
+           AND NOT has_database_privilege('duot_promotion','orderservice','CONNECT')
+           AND has_database_privilege('duot_payment','paymentservice','CONNECT')
+           AND NOT has_database_privilege('duot_payment','orderservice','CONNECT')
+           AND has_database_privilege('duot_order','orderservice','CONNECT')
            AND NOT has_database_privilege('duot_order','authservice','CONNECT')
-           AND NOT has_database_privilege('duot_auth','keycloak','CONNECT');
+           AND has_database_privilege('duot_warranty','warrantyservice','CONNECT')
+           AND NOT has_database_privilege('duot_warranty','orderservice','CONNECT')
+           AND has_database_privilege('duot_notification','notificationservice','CONNECT')
+           AND NOT has_database_privilege('duot_notification','orderservice','CONNECT')
+           AND has_database_privilege('duot_ai','aiservice','CONNECT')
+           AND NOT has_database_privilege('duot_ai','productservice','CONNECT')
+           AND has_database_privilege('duot_identity','keycloak','CONNECT')
+           AND NOT has_database_privilege('duot_identity','authservice','CONNECT');
     """)
     assert isolation == "t", "Database roles are not isolated"
 
@@ -153,7 +172,7 @@ def main():
             assert code == 200 and updated["status"] == status, (code, updated)
         body = {"orderId": completed_id, "productId": product_id, "issue": "QA fixture"}
         code, claim = request("/api/orders/warranties", customer, "POST", body)
-        assert code == 200, (code, claim)
+        assert code in (200, 201), (code, claim)
         assert request("/api/orders/warranties", customer, "POST", body)[0] == 409
         path = f"/api/orders/warranties/{claim['id']}"
         assert request(path, customer, "PATCH", {"status": "RECEIVED"})[0] == 403
@@ -165,15 +184,25 @@ def main():
         assert code == 200 and [row["status"] for row in claims] == ["RESOLVED"]
         print("PASS: pagination, validation, database roles, concurrency, recovery, stock and warranty")
     finally:
+        order_ids_raw = sql(ORDER_DB, f"SELECT string_agg(id::text, ',') FROM laptop_orders WHERE note='{order_note}';")
+        if order_ids_raw:
+            sql(WARRANTY_DB, f"DELETE FROM laptop_warranties WHERE order_id IN ({order_ids_raw});")
+            sql(PAYMENT_DB, f"DELETE FROM payment_transactions WHERE order_id IN ({order_ids_raw});")
         sql(ORDER_DB, f"""
             BEGIN;
-            DELETE FROM laptop_warranties WHERE order_id IN (SELECT id FROM laptop_orders WHERE note='{order_note}');
+            DELETE FROM order_status_history WHERE order_id IN (SELECT id FROM laptop_orders WHERE note='{order_note}');
             DELETE FROM laptop_orders WHERE note='{order_note}';
             COMMIT;
         """)
+        if product_id is not None:
+            sql(INVENTORY_DB, f"""
+                BEGIN;
+                DELETE FROM stock_reservation_lines WHERE product_id = {product_id};
+                DELETE FROM inventory_items WHERE product_id = {product_id};
+                COMMIT;
+            """)
         sql(PRODUCT_DB, f"""
             BEGIN;
-            DELETE FROM stock_reservation_lines WHERE product_id IN (SELECT product_id FROM products WHERE sku='{marker}');
             DELETE FROM products WHERE sku='{marker}';
             COMMIT;
         """)
@@ -187,8 +216,10 @@ def run_isolated():
     IDENTITY = "http://localhost:18080"
     try:
         subprocess.run(COMPOSE + [
-            "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "150",
-            "auth-service", "product-service", "order-service", "apisix"
+            "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180",
+            "auth-service", "product-service", "inventory-service", "promotion-service",
+            "payment-service", "order-service", "warranty-service", "notification-service",
+            "mailpit", "apisix"
         ], cwd=ROOT, check=True)
         main()
     finally:

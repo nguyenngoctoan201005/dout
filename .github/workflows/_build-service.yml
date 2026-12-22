@@ -78,7 +78,7 @@ jobs:
               -DskipTests -B \
               -Djib.to.image=${{ steps.meta.outputs.image }} \
               -Djib.to.tags=${{ steps.meta.outputs.tags }} \
-              -Djib.container.ports=${{ inputs.port }} \
+              -Djib.container.ports=${{ inputs.port }},9000 \
             && { SUCCESS=true; break; }
             jitter=$(( RANDOM % 10 + 1 ))
             delay=$(( i * 8 + jitter ))
@@ -94,7 +94,7 @@ jobs:
             package com.google.cloud.tools:jib-maven-plugin:buildTar \
             -DskipTests -B \
             -Djib.to.image=${{ steps.meta.outputs.image }}:pr-check \
-            -Djib.container.ports=${{ inputs.port }}
+            -Djib.container.ports=${{ inputs.port }},9000
 
       - name: Image digest
         if: github.event_name != 'pull_request'

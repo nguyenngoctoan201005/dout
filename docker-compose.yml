@@ -2,6 +2,9 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     container_name: postgres
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ecommerce
       POSTGRES_USER: ${POSTGRES_USER}
@@ -28,13 +31,13 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
       PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env}
-      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
-      PROMOTION_DB_PASSWORD: ${PROMOTION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
-      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env}
+      PROMOTION_DB_PASSWORD: ${PROMOTION_DB_PASSWORD:?Set PROMOTION_DB_PASSWORD in .env}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
-      WARRANTY_DB_PASSWORD: ${WARRANTY_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
-      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
-      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+      WARRANTY_DB_PASSWORD: ${WARRANTY_DB_PASSWORD:?Set WARRANTY_DB_PASSWORD in .env}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD in .env}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
     volumes:
       - ./docker/postgres/provision-roles.sh:/scripts/provision-roles.sh:ro
@@ -47,6 +50,9 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     container_name: keycloak
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
     command: start-dev --http-port=8080 --import-realm
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
@@ -58,6 +64,8 @@ services:
       KC_DB_URL_DATABASE: keycloak
       KC_DB_USERNAME: duot_identity
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_DB_POOL_INITIAL_SIZE: "2"
+      KC_DB_POOL_MAX_SIZE: "10"
     volumes:
       - ./docker/keycloak/import:/opt/keycloak/data/import:ro
     ports:
@@ -77,6 +85,9 @@ services:
   mailpit:
     image: axllent/mailpit:v1.21
     container_name: mailpit
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:8025:8025"   # Web UI inbox
     networks:
@@ -85,12 +96,20 @@ services:
   apisix:
     image: apache/apisix:3.9.1-debian
     container_name: apisix
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:9081:9080"   # client-facing proxy
       - "127.0.0.1:9091:9091"   # prometheus metrics
     volumes:
       - ./deploy/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./deploy/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9091 && printf 'GET /apisix/prometheus/metrics HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q '200'"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
     depends_on:
       keycloak:
         condition: service_healthy
@@ -102,6 +121,9 @@ services:
     build: ./auth-service
     pull_policy: never
     container_name: auth-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -138,6 +160,9 @@ services:
     build: ./product-service
     pull_policy: never
     container_name: product-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -169,6 +194,9 @@ services:
     build: ./inventory-service
     pull_policy: never
     container_name: inventory-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -186,7 +214,7 @@ services:
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventoryservice
       POSTGRES_USER: duot_inventory
-      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env}
     depends_on:
       db-provision:
         condition: service_completed_successfully
@@ -198,6 +226,9 @@ services:
     build: ./promotion-service
     pull_policy: never
     container_name: promotion-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -214,7 +245,7 @@ services:
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/promotionservice
       POSTGRES_USER: duot_promotion
-      POSTGRES_PASSWORD: ${PROMOTION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      POSTGRES_PASSWORD: ${PROMOTION_DB_PASSWORD:?Set PROMOTION_DB_PASSWORD in .env}
     depends_on:
       db-provision:
         condition: service_completed_successfully
@@ -226,6 +257,9 @@ services:
     build: ./payment-service
     pull_policy: never
     container_name: payment-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -238,14 +272,15 @@ services:
       MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
       DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
-      DUOT_STORE_PAYMENT_WEBHOOK_SECRET: ${DUOT_STORE_PAYMENT_WEBHOOK_SECRET:-${DUOT_STORE_STOCK_KEY}}
+      DUOT_STORE_PAYMENT_WEBHOOK_SECRET: ${DUOT_STORE_PAYMENT_WEBHOOK_SECRET:?Set DUOT_STORE_PAYMENT_WEBHOOK_SECRET in .env}
+      DUOT_STORE_PAYMENT_SANDBOX_ENABLED: ${DUOT_STORE_PAYMENT_SANDBOX_ENABLED:-false}
       DUOT_STORE_ORDER_URL: http://order-service:8084/order
       DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paymentservice
       POSTGRES_USER: duot_payment
-      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
     depends_on:
       db-provision:
         condition: service_completed_successfully
@@ -257,6 +292,9 @@ services:
     build: ./order-service
     pull_policy: never
     container_name: order-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -269,9 +307,9 @@ services:
       MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
       DUOT_STORE_ORDER_RECOVERY_DELAY_MS: "5000"
+      DUOT_STORE_PAYMENT_SANDBOX_ENABLED: ${DUOT_STORE_PAYMENT_SANDBOX_ENABLED:-false}
       DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
       DUOT_STORE_INVENTORY_URL: http://inventory-service:8085/inventory
-      DUOT_STORE_AI_URL: http://ai-service:8092/ai
       DUOT_STORE_PROMOTION_URL: http://promotion-service:8087/promotion
       DUOT_STORE_PAYMENT_URL: http://payment-service:8089/payment
       DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
@@ -291,6 +329,9 @@ services:
     build: ./warranty-service
     pull_policy: never
     container_name: warranty-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -309,7 +350,7 @@ services:
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/warrantyservice
       POSTGRES_USER: duot_warranty
-      POSTGRES_PASSWORD: ${WARRANTY_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      POSTGRES_PASSWORD: ${WARRANTY_DB_PASSWORD:?Set WARRANTY_DB_PASSWORD in .env}
     depends_on:
       db-provision:
         condition: service_completed_successfully
@@ -321,6 +362,9 @@ services:
     build: ./notification-service
     pull_policy: never
     container_name: notification-service
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/actuator/health/readiness"]
       start_period: 45s
@@ -339,7 +383,7 @@ services:
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notificationservice
       POSTGRES_USER: duot_notification
-      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${ORDER_DB_PASSWORD}}
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
     depends_on:
       db-provision:
         condition: service_completed_successfully
@@ -353,6 +397,9 @@ services:
     build: ./ai-service
     pull_policy: never
     container_name: ai-service
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -379,7 +426,7 @@ services:
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/aiservice
       POSTGRES_USER: duot_ai
-      POSTGRES_PASSWORD: ${AI_DB_PASSWORD:-${PRODUCT_DB_PASSWORD}}
+      POSTGRES_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD in .env}
     depends_on:
       db-provision:
         condition: service_completed_successfully
@@ -393,8 +440,19 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:9081
     pull_policy: never
     container_name: frontend
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ && wget -q -O /dev/null http://127.0.0.1:3001/"]
+      start_period: 20s
+      interval: 15s
+      timeout: 5s
+      retries: 5
     ports:
       - "127.0.0.1:3000:3000"
       - "127.0.0.1:3001:3001"

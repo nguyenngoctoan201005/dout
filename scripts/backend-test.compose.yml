@@ -2,6 +2,9 @@ services:
   postgres:
     container_name: !reset null
     ports: !reset []
+  mailpit:
+    container_name: !reset null
+    ports: !reset []
   keycloak:
     container_name: !reset null
     ports: !override
@@ -17,10 +20,37 @@ services:
     container_name: !reset null
     environment:
       JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  inventory-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  promotion-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  payment-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
   order-service:
     container_name: !reset null
     environment:
       JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  warranty-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  notification-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  ai-service:
+    container_name: !reset null
+    environment:
+      JWT_ISSUER_URI: http://localhost:18080/realms/ecommerce
+  frontend:
+    container_name: !reset null
+    ports: !reset []
   apisix:
     container_name: !reset null
     ports: !override

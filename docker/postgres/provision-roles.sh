@@ -36,13 +36,13 @@ SQL
 
 provision authservice duot_auth "${AUTH_DB_PASSWORD:?}"
 provision productservice duot_product "${PRODUCT_DB_PASSWORD:?}"
-provision inventoryservice duot_inventory "${INVENTORY_DB_PASSWORD:-$PRODUCT_DB_PASSWORD}"
-provision promotionservice duot_promotion "${PROMOTION_DB_PASSWORD:-$ORDER_DB_PASSWORD}"
-provision paymentservice duot_payment "${PAYMENT_DB_PASSWORD:-$ORDER_DB_PASSWORD}"
+provision inventoryservice duot_inventory "${INVENTORY_DB_PASSWORD:?}"
+provision promotionservice duot_promotion "${PROMOTION_DB_PASSWORD:?}"
+provision paymentservice duot_payment "${PAYMENT_DB_PASSWORD:?}"
 provision orderservice duot_order "${ORDER_DB_PASSWORD:?}"
-provision warrantyservice duot_warranty "${WARRANTY_DB_PASSWORD:-$ORDER_DB_PASSWORD}"
-provision notificationservice duot_notification "${NOTIFICATION_DB_PASSWORD:-$ORDER_DB_PASSWORD}"
-provision aiservice duot_ai "${AI_DB_PASSWORD:-$PRODUCT_DB_PASSWORD}"
+provision warrantyservice duot_warranty "${WARRANTY_DB_PASSWORD:?}"
+provision notificationservice duot_notification "${NOTIFICATION_DB_PASSWORD:?}"
+provision aiservice duot_ai "${AI_DB_PASSWORD:?}"
 provision keycloak duot_identity "${KEYCLOAK_DB_PASSWORD:?}"
 
 # Enable pgvector + uuid-ossp extensions in aiservice as superuser
