@@ -334,13 +334,33 @@ export interface AiRecommendedProduct {
   quantity: number;
 }
 
+export interface AiRagSourceItem {
+  title: string;
+  type: "product" | "policy" | "tool" | string;
+  productId?: number | null;
+  score: number;
+  matchedBy: "HYBRID_RRF" | "VECTOR" | "LEXICAL" | "TOOL" | string;
+}
+
+export interface AiRagTrace {
+  retrievalMode: "HYBRID_RRF" | "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | string;
+  originalQuery: string;
+  rewrittenQuery: string;
+  appliedFilters: Record<string, string | number>;
+  retrievalLatencyMs: number;
+  vectorHits: number;
+  lexicalHits: number;
+  topSources: AiRagSourceItem[];
+}
+
 export interface AiChatResponse {
   answer: string;
   recommendedProducts: AiRecommendedProduct[];
   sources: string[];
-  retrievalMode: "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | string;
+  retrievalMode: "HYBRID_RRF" | "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | string;
   model: string;
   llmConfigured: boolean;
+  ragTrace?: AiRagTrace;
 }
 
 export interface AiStatusResponse {

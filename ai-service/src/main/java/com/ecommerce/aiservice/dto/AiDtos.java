@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 public final class AiDtos {
     private AiDtos() {}
@@ -42,13 +43,33 @@ public final class AiDtos {
             int quantity
     ) {}
 
+    public record RagSourceItem(
+            String title,
+            String type,
+            Integer productId,
+            double score,
+            String matchedBy
+    ) {}
+
+    public record RagTrace(
+            String retrievalMode,
+            String originalQuery,
+            String rewrittenQuery,
+            Map<String, Object> appliedFilters,
+            long retrievalLatencyMs,
+            int vectorHits,
+            int lexicalHits,
+            List<RagSourceItem> topSources
+    ) {}
+
     public record ChatResponse(
             String answer,
             List<RecommendedProduct> recommendedProducts,
             List<String> sources,
             String retrievalMode,
             String model,
-            boolean llmConfigured
+            boolean llmConfigured,
+            RagTrace ragTrace
     ) {}
 
     public record AiStatusResponse(

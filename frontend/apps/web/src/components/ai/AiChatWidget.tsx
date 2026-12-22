@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Sparkles, X, Send, RotateCcw, Laptop, ShoppingCart, ExternalLink } from "lucide-react";
+import { Sparkles, X, Send, RotateCcw, Laptop, ShoppingCart, ExternalLink, ChevronDown, ChevronUp, Database } from "lucide-react";
 import { aiApi } from "@ecommerce/lib/api";
-import type { AiChatTurn, AiRecommendedProduct, Product } from "@ecommerce/lib/types";
+import type { AiChatTurn, AiRagTrace, AiRecommendedProduct, Product } from "@ecommerce/lib/types";
 import { useAuthStore, useCartStore, toast } from "@ecommerce/lib/store";
 import { formatPrice } from "@ecommerce/lib/utils";
 import { Link } from "@/i18n/navigation";
@@ -17,6 +17,7 @@ interface ChatBubble {
   content: string;
   products?: AiRecommendedProduct[];
   retrievalMode?: string;
+  ragTrace?: AiRagTrace;
   streaming?: boolean;
 }
 
@@ -28,6 +29,7 @@ export default function AiChatWidget() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatBubble[]>([]);
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const nextIdRef = useRef(0);
 
@@ -92,8 +94,9 @@ export default function AiChatWidget() {
           if (eventName === "meta") {
             const products = (parsed.recommendedProducts as AiRecommendedProduct[] | undefined) ?? [];
             const mode = typeof parsed.retrievalMode === "string" ? parsed.retrievalMode : undefined;
+            const ragTrace = parsed.ragTrace as AiRagTrace | undefined;
             setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, products, retrievalMode: mode } : m))
+              prev.map((m) => (m.id === assistantId ? { ...m, products, retrievalMode: mode, ragTrace } : m))
             );
           } else if (eventName === "token") {
             const chunk = typeof parsed.text === "string" ? parsed.text : "";
@@ -145,6 +148,7 @@ export default function AiChatWidget() {
             content: data.answer,
             products: data.recommendedProducts,
             retrievalMode: data.retrievalMode,
+            ragTrace: data.ragTrace,
             streaming: false,
           };
           return exists ? prev.map((m) => (m.id === assistantId ? bubble : m)) : [...prev, bubble];
@@ -283,9 +287,96 @@ export default function AiChatWidget() {
                     </span>
                   )}
                   {msg.retrievalMode && !msg.streaming && (
-                    <span className="mt-2 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
-                      {msg.retrievalMode === "RAG_PGVECTOR" ? "RAG · pgvector + bge-m3" : "Catalog Search"}
-                    </span>
+                    <div className="mt-2.5 border-t border-slate-100 pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 border border-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                          <Database className="h-2.5 w-2.5" />
+                          {msg.retrievalMode === "HYBRID_RRF"
+                            ? t("modeHybrid")
+                            : msg.retrievalMode === "RAG_PGVECTOR"
+                              ? t("modeVector")
+                              : t("modeFallback")}
+                          {msg.ragTrace ? ` · ${msg.ragTrace.retrievalLatencyMs}ms` : ""}
+                        </span>
+                        {msg.ragTrace && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedTraces((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                            }
+                            className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-primary-600 transition-colors cursor-pointer"
+                          >
+                            <span>{t("traceToggle")}</span>
+                            {expandedTraces[msg.id] ? (
+                              <ChevronUp className="h-3 w-3" />
+                            ) : (
+                              <ChevronDown className="h-3 w-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {msg.ragTrace && expandedTraces[msg.id] && (
+                        <div className="mt-2 space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/90 p-2.5 text-[11px] text-slate-600">
+                          <div className="flex items-center justify-between text-[10px] font-medium text-slate-500">
+                            <span>
+                              {t("traceHits", {
+                                vector: msg.ragTrace.vectorHits,
+                                lexical: msg.ragTrace.lexicalHits,
+                              })}
+                            </span>
+                            <span>{msg.ragTrace.retrievalLatencyMs} ms</span>
+                          </div>
+
+                          {msg.ragTrace.rewrittenQuery !== msg.ragTrace.originalQuery && (
+                            <div>
+                              <span className="font-semibold text-slate-700">{t("traceRewritten")}: </span>
+                              <span className="italic text-slate-600">{msg.ragTrace.rewrittenQuery}</span>
+                            </div>
+                          )}
+
+                          {msg.ragTrace.appliedFilters && Object.keys(msg.ragTrace.appliedFilters).length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="font-semibold text-slate-700">{t("traceFilters")}:</span>
+                              {Object.entries(msg.ragTrace.appliedFilters).map(([k, v]) => (
+                                <span
+                                  key={k}
+                                  className="rounded-md bg-white border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700"
+                                >
+                                  {k === "maxPrice"
+                                    ? `≤ ${formatPrice(Number(v))}`
+                                    : k === "minRamGb"
+                                      ? `RAM ≥ ${v}GB`
+                                      : `${k}: ${String(v)}`}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {msg.ragTrace.topSources.length > 0 && (
+                            <div className="space-y-1">
+                              <p className="font-semibold text-slate-700">{t("traceSources")}:</p>
+                              {msg.ragTrace.topSources.map((src, idx) => (
+                                <div
+                                  key={`${src.title}-${idx}`}
+                                  className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1 border border-slate-100"
+                                >
+                                  <span className="truncate font-medium text-slate-700">{src.title}</span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[9px] font-bold text-sky-700">
+                                      {src.matchedBy}
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      {Math.round(src.score * 100)}%
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 

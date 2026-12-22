@@ -480,7 +480,15 @@
     "quick2": "Laptop RTX chơi game & đồ họa",
     "quick3": "Laptop RAM 16GB cho lập trình",
     "quick4": "Chính sách bảo hành & mã giảm giá",
-    "quickOrders": "Đơn hàng gần nhất của tôi tới đâu rồi?"
+    "quickOrders": "Đơn hàng gần nhất của tôi tới đâu rồi?",
+    "traceToggle": "RAG Trace & Nguồn",
+    "traceRewritten": "Truy vấn mở rộng",
+    "traceFilters": "Bộ lọc áp dụng",
+    "traceSources": "Nguồn truy xuất",
+    "traceHits": "Vector: {vector} · Từ khóa: {lexical}",
+    "modeHybrid": "Hybrid RRF · pgvector + Từ khóa",
+    "modeVector": "RAG · pgvector + bge-m3",
+    "modeFallback": "Tìm kiếm danh mục"
   },
   "Register": {
     "fullName": "Họ và tên",

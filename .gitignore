@@ -79,3 +79,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Generated RAG evaluation report
+scripts/rag-eval-report.json

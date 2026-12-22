@@ -480,7 +480,15 @@
     "quick2": "RTX gaming & creator laptops",
     "quick3": "16GB RAM laptops for coding",
     "quick4": "Warranty policy & discount vouchers",
-    "quickOrders": "Where is my latest order?"
+    "quickOrders": "Where is my latest order?",
+    "traceToggle": "RAG Trace & Sources",
+    "traceRewritten": "Rewritten query",
+    "traceFilters": "Applied filters",
+    "traceSources": "Retrieved sources",
+    "traceHits": "Vector: {vector} · Lexical: {lexical}",
+    "modeHybrid": "Hybrid RRF · pgvector + Lexical",
+    "modeVector": "RAG · pgvector + bge-m3",
+    "modeFallback": "Catalog Search"
   },
   "Register": {
     "fullName": "Full name",

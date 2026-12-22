@@ -69,3 +69,12 @@ groups:
         annotations:
           summary: "DB connection pool saturation on {{ $labels.service }}"
           description: "Service {{ $labels.service }} has pending threads waiting for a PostgreSQL connection."
+
+      - alert: AiRagFallbackModeActive
+        expr: sum(increase(duot_ai_rag_requests_total{mode="KEYWORD_FALLBACK"}[5m])) > 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI RAG falling back to keyword search (Ollama/pgvector degraded)"
+          description: "More than 3 AI chat requests fell back to KEYWORD_FALLBACK in the last 5 minutes. Check Ollama bge-m3 availability."

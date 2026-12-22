@@ -183,6 +183,10 @@ docker compose down -v
   ```powershell
   python scripts/backend-integration.py
   ```
+- **Đánh giá định lượng chất lượng AI RAG (22 kịch bản: Hybrid RRF, Multi-turn, Filter, Tool, Safety)**:
+  ```powershell
+  python scripts/rag-eval.py
+  ```
 
 ---
 
