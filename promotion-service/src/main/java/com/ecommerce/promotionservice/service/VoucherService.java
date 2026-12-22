@@ -39,7 +39,13 @@ public class VoucherService {
             OffsetDateTime expiresAt) {}
 
     public record ValidationResult(String code, boolean valid, BigDecimal discountAmount, String message) {}
-    public record RedeemRequest(@NotBlank String code, @NotNull @PositiveOrZero BigDecimal subtotal) {}
+    public record RedeemRequest(@NotBlank String code,
+                                @NotNull @PositiveOrZero BigDecimal subtotal,
+                                @Positive Integer orderId) {
+        public RedeemRequest(String code, BigDecimal subtotal) {
+            this(code, subtotal, null);
+        }
+    }
     public record RedeemResponse(String code, BigDecimal discountAmount) {}
 
     private static final RowMapper<Voucher> MAPPER = (rs, n) -> new Voucher(
@@ -93,6 +99,9 @@ public class VoucherService {
         }
         String code = normalize(rawCode);
         BigDecimal safeSubtotal = subtotal == null ? BigDecimal.ZERO : subtotal;
+        if (safeSubtotal.signum() < 0) {
+            return new ValidationResult(code, false, BigDecimal.ZERO, "Subtotal must be non-negative");
+        }
         List<Voucher> found = jdbc.query("select * from vouchers where code = ?", MAPPER, code);
         if (found.isEmpty()) {
             return new ValidationResult(code, false, BigDecimal.ZERO, "Voucher not found");
@@ -107,10 +116,24 @@ public class VoucherService {
 
     @Transactional
     public RedeemResponse redeem(String rawCode, BigDecimal subtotal) {
+        return redeem(rawCode, subtotal, null);
+    }
+
+    @Transactional
+    public RedeemResponse redeem(String rawCode, BigDecimal subtotal, Integer orderId) {
         if (!StringUtils.hasText(rawCode)) {
             return new RedeemResponse("", BigDecimal.ZERO);
         }
         String code = normalize(rawCode);
+        if (orderId != null) {
+            List<RedeemResponse> existing = jdbc.query(
+                    "select code, discount_amount from voucher_redemptions where order_id = ? for update",
+                    (rs, n) -> new RedeemResponse(rs.getString("code"), rs.getBigDecimal("discount_amount")),
+                    orderId);
+            if (!existing.isEmpty()) {
+                return existing.getFirst();
+            }
+        }
         List<Voucher> found = jdbc.query("select * from vouchers where code = ? for update", MAPPER, code);
         if (found.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid voucher code");
@@ -129,15 +152,37 @@ public class VoucherService {
         if (updated != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Voucher usage limit reached");
         }
-        return new RedeemResponse(code, computeDiscount(v, subtotal));
+        BigDecimal discount = computeDiscount(v, subtotal);
+        if (orderId != null) {
+            jdbc.update("""
+                    insert into voucher_redemptions (order_id, code, discount_amount, released)
+                    values (?, ?, ?, false)
+                    on conflict (order_id) do nothing
+                    """, orderId, code, discount);
+        }
+        return new RedeemResponse(code, discount);
     }
 
     @Transactional
     public void release(String rawCode) {
+        release(rawCode, null);
+    }
+
+    @Transactional
+    public void release(String rawCode, Integer orderId) {
         if (!StringUtils.hasText(rawCode)) {
             return;
         }
-        jdbc.update("update vouchers set used_count = greatest(used_count - 1, 0) where code = ?", normalize(rawCode));
+        String code = normalize(rawCode);
+        if (orderId != null) {
+            int marked = jdbc.update(
+                    "update voucher_redemptions set released = true where order_id = ? and released = false",
+                    orderId);
+            if (marked == 0) {
+                return;
+            }
+        }
+        jdbc.update("update vouchers set used_count = greatest(used_count - 1, 0) where code = ?", code);
     }
 
     public static BigDecimal computeDiscount(Voucher v, BigDecimal subtotal) {

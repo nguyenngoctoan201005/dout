@@ -1,7 +1,11 @@
 package com.ecommerce.aiservice.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -18,9 +22,9 @@ public final class AiDtos {
 
     public record ChatRequest(
             @NotBlank @Size(max = 1500) String message,
-            List<ChatTurn> history,
-            BigDecimal maxPrice,
-            Integer minRamGb
+            @Size(max = 20) List<@NotNull @Valid ChatTurn> history,
+            @PositiveOrZero BigDecimal maxPrice,
+            @Positive Integer minRamGb
     ) {}
 
     public record RecommendedProduct(
@@ -68,7 +72,7 @@ public final class AiDtos {
     public record CompareRequest(
             @jakarta.validation.constraints.NotEmpty
             @Size(min = 2, max = 3)
-            List<Integer> productIds,
+            List<@NotNull @Positive Integer> productIds,
             @Size(max = 300) String useCase
     ) {}
 
@@ -80,13 +84,13 @@ public final class AiDtos {
 
     public record GenerateDescriptionRequest(
             @NotBlank @Size(max = 200) String productTitle,
-            String brand,
-            String cpu,
-            String gpu,
-            Integer ramGb,
-            Integer ssdGb,
-            String screen,
-            BigDecimal priceUnit
+            @Size(max = 80) String brand,
+            @Size(max = 120) String cpu,
+            @Size(max = 120) String gpu,
+            @Positive Integer ramGb,
+            @Positive Integer ssdGb,
+            @Size(max = 120) String screen,
+            @PositiveOrZero BigDecimal priceUnit
     ) {}
 
     public record GenerateDescriptionResponse(

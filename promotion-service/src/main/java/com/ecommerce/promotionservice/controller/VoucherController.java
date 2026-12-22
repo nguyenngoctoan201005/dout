@@ -53,13 +53,15 @@ public class VoucherController {
     public VoucherService.RedeemResponse redeem(@RequestHeader("X-Internal-Key") String key,
                                                 @RequestBody @Valid VoucherService.RedeemRequest request) {
         authorize(key);
-        return vouchers.redeem(request.code(), request.subtotal());
+        return vouchers.redeem(request.code(), request.subtotal(), request.orderId());
     }
 
     @PostMapping("/internal/vouchers/release/{code}")
-    public void release(@RequestHeader("X-Internal-Key") String key, @PathVariable String code) {
+    public void release(@RequestHeader("X-Internal-Key") String key,
+                        @PathVariable String code,
+                        @RequestParam(required = false) Integer orderId) {
         authorize(key);
-        vouchers.release(code);
+        vouchers.release(code, orderId);
     }
 
     private void authorize(String key) {

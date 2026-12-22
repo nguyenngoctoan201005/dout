@@ -134,8 +134,8 @@ public class CheckoutService {
 
         String payload = serialize(request);
         jdbc.update("""
-                insert into laptop_orders (owner, request_id, reservation_id, request_payload, full_name, phone, address, note, payment_method, voucher_code)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (owner, request_id) do nothing
+                insert into laptop_orders (owner, request_id, reservation_id, request_payload, full_name, phone, address, note, payment_method, voucher_code, recovery_after)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now() + interval '30 seconds') on conflict (owner, request_id) do nothing
                 """, owner, requestId, UUID.randomUUID(), payload, request.fullName(), request.phone(),
                 request.address(), request.note(), paymentMethod, normalizedVoucher);
 
@@ -201,7 +201,7 @@ public class CheckoutService {
         BigDecimal discount = BigDecimal.ZERO;
         if (StringUtils.hasText(pending.voucherCode())) {
             try {
-                discount = redeemVoucher(pending.voucherCode(), subtotal);
+                discount = redeemVoucher(pending.voucherCode(), subtotal, pending.id());
             } catch (ResponseStatusException ex) {
                 release(pending.reservation());
                 transactions.executeWithoutResult(tx -> {
@@ -217,8 +217,10 @@ public class CheckoutService {
         final String targetStatus = onlinePayment ? "PENDING_PAYMENT" : "PLACED";
         final String paymentStatus = onlinePayment ? "PENDING" : "UNPAID";
 
-        Order placed = transactions.execute(tx -> {
+        record TransitionedOrder(Order order, boolean transitioned) {}
+        TransitionedOrder result = transactions.execute(tx -> {
             Pending current = lockOrder(pending.id());
+            boolean transitioned = false;
             if ("RESERVING".equals(current.status())) {
                 jdbc.update("""
                         update laptop_orders
@@ -231,28 +233,33 @@ public class CheckoutService {
                 recordHistory(pending.id(), targetStatus, "customer",
                         onlinePayment ? "Awaiting " + current.paymentMethod() + " payment" : "COD order placed");
                 log.info("Order placed orderId={} reservationId={} status={}", pending.id(), pending.reservation(), targetStatus);
+                transitioned = true;
             }
-            return find(pending.id());
+            return new TransitionedOrder(find(pending.id()), transitioned);
         });
 
-        createPaymentIntent(pending.id(), pending.owner(), pending.paymentMethod(), total);
-        notifyCustomer(pending.owner(),
-                "Xác nhận đơn hàng #" + pending.id(),
-                "Đơn hàng #" + pending.id() + " (" + pending.paymentMethod() + ") tổng tiền " + total.toPlainString()
-                        + " VND đã được tạo với trạng thái " + targetStatus + ".",
-                "ORDER_PLACED");
-        return placed;
+        if (result != null && result.transitioned()) {
+            createPaymentIntent(pending.id(), pending.owner(), pending.paymentMethod(), total);
+            notifyCustomer(pending.owner(),
+                    "Xác nhận đơn hàng #" + pending.id(),
+                    "Đơn hàng #" + pending.id() + " (" + pending.paymentMethod() + ") tổng tiền " + total.toPlainString()
+                            + " VND đã được tạo với trạng thái " + targetStatus + ".",
+                    "ORDER_PLACED");
+        }
+        return result == null ? find(pending.id()) : result.order();
     }
 
     private Order completeCancellation(Pending pending) {
         release(pending.reservation());
         if (StringUtils.hasText(pending.voucherCode())) {
-            releaseVoucher(pending.voucherCode());
+            releaseVoucher(pending.voucherCode(), pending.id());
         }
         refundPayment(pending.id());
 
-        Order cancelled = transactions.execute(tx -> {
+        record TransitionedOrder(Order order, boolean transitioned) {}
+        TransitionedOrder result = transactions.execute(tx -> {
             Pending current = lockOrder(pending.id());
+            boolean transitioned = false;
             if ("CANCELLING".equals(current.status())) {
                 jdbc.update("""
                         update laptop_orders
@@ -263,15 +270,18 @@ public class CheckoutService {
                         """, pending.id());
                 recordHistory(pending.id(), "CANCELLED", "system", "Stock released");
                 log.info("Order cancelled orderId={} reservationId={}", pending.id(), pending.reservation());
+                transitioned = true;
             }
-            return find(pending.id());
+            return new TransitionedOrder(find(pending.id()), transitioned);
         });
 
-        notifyCustomer(pending.owner(),
-                "Đơn hàng #" + pending.id() + " đã được hủy",
-                "Đơn hàng #" + pending.id() + " đã được hủy và hoàn trả tồn kho thành công.",
-                "ORDER_CANCELLED");
-        return cancelled;
+        if (result != null && result.transitioned()) {
+            notifyCustomer(pending.owner(),
+                    "Đơn hàng #" + pending.id() + " đã được hủy",
+                    "Đơn hàng #" + pending.id() + " đã được hủy và hoàn trả tồn kho thành công.",
+                    "ORDER_CANCELLED");
+        }
+        return result == null ? find(pending.id()) : result.order();
     }
 
     /** Sandbox payment confirmation for the authenticated owner in local/demo mode. */
@@ -309,7 +319,7 @@ public class CheckoutService {
             } else {
                 jdbc.update("""
                         update laptop_orders
-                        set status = 'CANCELLING', payment_status = 'FAILED', payment_ref = ?, recovery_after = now(), updated_at = now()
+                        set status = 'CANCELLING', payment_status = 'FAILED', payment_ref = ?, recovery_after = now() + interval '30 seconds', updated_at = now()
                         where id = ?
                         """, paymentRef, orderId);
                 recordHistory(orderId, "CANCELLING", actor, "Payment failed (" + paymentRef + ")");
@@ -351,7 +361,7 @@ public class CheckoutService {
             if (!"PLACED".equals(current.status()) && !"PENDING_PAYMENT".equals(current.status())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Only PLACED or PENDING_PAYMENT orders can be cancelled by customer");
             }
-            jdbc.update("update laptop_orders set status = 'CANCELLING', recovery_after = now(), updated_at = now() where id = ?", orderId);
+            jdbc.update("update laptop_orders set status = 'CANCELLING', recovery_after = now() + interval '30 seconds', updated_at = now() where id = ?", orderId);
             recordHistory(orderId, "CANCELLING", owner, "Cancelled by customer");
             return find(orderId);
         });
@@ -475,9 +485,13 @@ public class CheckoutService {
             params.add(owner);
         }
         if (StringUtils.hasText(search)) {
-            String pattern = "%" + search.trim().toLowerCase() + "%";
+            String escaped = search.trim().toLowerCase(Locale.ROOT)
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            String pattern = "%" + escaped + "%";
             where.append(
-                    " and (lower(full_name) like ? or lower(phone) like ? or lower(status) like ? or cast(id as text) like ?)");
+                    " and (lower(full_name) like ? escape '\\' or lower(phone) like ? escape '\\' or lower(status) like ? escape '\\' or cast(id as text) like ? escape '\\')");
             params.add(pattern);
             params.add(pattern);
             params.add(pattern);
@@ -553,7 +567,7 @@ public class CheckoutService {
                         update laptop_orders
                         set status = ?,
                             tracking_number = coalesce(?, tracking_number),
-                            updated_at = now(), recovery_after = now()
+                            updated_at = now(), recovery_after = now() + interval '30 seconds'
                         where id = ?
                         """, next, trackingNumber, id);
             }
@@ -584,26 +598,29 @@ public class CheckoutService {
         return order;
     }
 
-    private BigDecimal redeemVoucher(String code, BigDecimal subtotal) {
+    private BigDecimal redeemVoucher(String code, BigDecimal subtotal, int orderId) {
         try {
             VoucherRedeemResponse response = promotionClient.post()
                     .uri("/internal/vouchers/redeem")
-                    .body(Map.of("code", code, "subtotal", subtotal))
+                    .body(Map.of("code", code, "subtotal", subtotal, "orderId", orderId))
                     .retrieve()
                     .body(VoucherRedeemResponse.class);
             return response == null || response.discountAmount() == null ? BigDecimal.ZERO : response.discountAmount();
         } catch (HttpClientErrorException ex) {
-            throw new ResponseStatusException(ex.getStatusCode(), ex.getResponseBodyAsString(), ex);
+            throw new ResponseStatusException(ex.getStatusCode(), "Voucher could not be applied", ex);
         } catch (RestClientException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Promotion service unavailable", ex);
         }
     }
 
-    private void releaseVoucher(String code) {
+    private void releaseVoucher(String code, int orderId) {
         try {
-            promotionClient.post().uri("/internal/vouchers/release/{code}", code).retrieve().toBodilessEntity();
+            promotionClient.post()
+                    .uri("/internal/vouchers/release/{code}?orderId={orderId}", code, orderId)
+                    .retrieve()
+                    .toBodilessEntity();
         } catch (Exception ex) {
-            log.warn("Best-effort voucher release failed code={} reason={}", code, ex.getMessage());
+            log.warn("Best-effort voucher release failed code={} orderId={} reason={}", code, orderId, ex.getMessage());
         }
     }
 

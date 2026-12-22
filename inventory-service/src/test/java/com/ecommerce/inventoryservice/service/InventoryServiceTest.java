@@ -13,6 +13,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -34,14 +36,18 @@ class InventoryServiceTest {
     @Mock
     private JdbcTemplate jdbc;
 
+    @Mock
+    private TransactionTemplate transactions;
+
     private MockRestServiceServer mockServer;
     private InventoryService service;
 
     @BeforeEach
     void setUp() {
+        when(transactions.execute(any())).thenAnswer(inv -> ((TransactionCallback<?>) inv.getArgument(0)).doInTransaction(null));
         RestClient.Builder builder = RestClient.builder();
         mockServer = MockRestServiceServer.bindTo(builder).build();
-        service = new InventoryService(jdbc, builder, "http://product-service:8086/product", "test-key");
+        service = new InventoryService(jdbc, transactions, builder, "http://product-service:8086/product", "test-key");
     }
 
     @Test

@@ -25,9 +25,11 @@ import java.text.NumberFormat;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -100,22 +102,58 @@ public class KnowledgeIngestionService {
         List<PolicyDoc> policies = catalogClient.storePolicies();
 
         List<Document> docs = new ArrayList<>(products.size() + policies.size());
+        Set<String> validIds = new HashSet<>(products.size() + policies.size());
         for (CatalogProduct product : products) {
             List<ProductReviewItem> reviews = catalogClient.fetchRecentReviews(product.productId());
-            docs.add(toProductDocument(product, reviews));
+            Document doc = toProductDocument(product, reviews);
+            docs.add(doc);
+            validIds.add(doc.getId());
         }
         for (PolicyDoc policy : policies) {
-            docs.add(toPolicyDocument(policy));
+            Document doc = toPolicyDocument(policy);
+            docs.add(doc);
+            validIds.add(doc.getId());
         }
 
-        jdbc.execute("TRUNCATE TABLE vector_store");
+        // Upsert new/updated embeddings FIRST so existing RAG vectors stay intact if Ollama fails.
         if (!docs.isEmpty()) {
             vectorStore.add(docs);
+        }
+
+        // Remove only stale document IDs after upsert succeeds (zero blackout, non-destructive).
+        List<String> existingIds = jdbc.queryForList("SELECT id::text FROM vector_store", String.class);
+        List<String> staleIds = existingIds.stream()
+                .filter(id -> !validIds.contains(id))
+                .toList();
+        if (!staleIds.isEmpty()) {
+            vectorStore.delete(staleIds);
         }
 
         lastIndexedAt.set(OffsetDateTime.now());
         long durationMs = System.currentTimeMillis() - start;
         return new ReindexResponse(products.size(), policies.size(), docs.size(), durationMs);
+    }
+
+    public synchronized ReindexResponse reindexProduct(int productId) {
+        long start = System.currentTimeMillis();
+        CatalogProduct product = catalogClient.fetchProductById(productId);
+        if (product == null) {
+            deleteProduct(productId);
+            return new ReindexResponse(0, 0, 0, System.currentTimeMillis() - start);
+        }
+        List<ProductReviewItem> reviews = catalogClient.fetchRecentReviews(productId);
+        Document doc = toProductDocument(product, reviews);
+        vectorStore.add(List.of(doc));
+        lastIndexedAt.set(OffsetDateTime.now());
+        return new ReindexResponse(1, 0, 1, System.currentTimeMillis() - start);
+    }
+
+    public synchronized void deleteProduct(int productId) {
+        vectorStore.delete(List.of(productDocumentId(productId)));
+    }
+
+    static String productDocumentId(int productId) {
+        return UUID.nameUUIDFromBytes(("product:" + productId).getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     public AiStatusResponse getStatus() {
@@ -217,7 +255,7 @@ public class KnowledgeIngestionService {
         if (p.ramGb() != null) metadata.put("ramGb", p.ramGb());
         if (StringUtils.hasText(p.gpuType())) metadata.put("gpuType", p.gpuType());
 
-        String id = UUID.nameUUIDFromBytes(("product:" + p.productId()).getBytes(StandardCharsets.UTF_8)).toString();
+        String id = productDocumentId(p.productId());
         return new Document(id, sb.toString(), metadata);
     }
 

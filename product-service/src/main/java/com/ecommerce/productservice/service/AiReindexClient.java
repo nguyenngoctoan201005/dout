@@ -40,4 +40,34 @@ public class AiReindexClient {
             }
         });
     }
+
+    public void triggerProductAsync(Integer productId) {
+        if (!enabled || productId == null) return;
+        CompletableFuture.runAsync(() -> {
+            try {
+                client.post()
+                        .uri("/internal/ai/reindex/{productId}", productId)
+                        .retrieve()
+                        .toBodilessEntity();
+                log.debug("Triggered async AI vector store upsert for productId={}", productId);
+            } catch (Exception ex) {
+                log.warn("Best-effort AI product reindex failed productId={}: {}", productId, ex.getMessage());
+            }
+        });
+    }
+
+    public void triggerDeleteAsync(Integer productId) {
+        if (!enabled || productId == null) return;
+        CompletableFuture.runAsync(() -> {
+            try {
+                client.delete()
+                        .uri("/internal/ai/reindex/{productId}", productId)
+                        .retrieve()
+                        .toBodilessEntity();
+                log.debug("Triggered async AI vector store delete for productId={}", productId);
+            } catch (Exception ex) {
+                log.warn("Best-effort AI product delete failed productId={}: {}", productId, ex.getMessage());
+            }
+        });
+    }
 }

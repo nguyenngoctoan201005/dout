@@ -106,7 +106,7 @@ public class ProductController {
     public ResponseEntity<ProductDto> save(@RequestBody @NotNull @Valid final ProductDto productDto) {
         ProductDto saved = productService.save(productDto);
         if (inventorySync != null) inventorySync.syncQuantity(saved.getProductId(), saved.getQuantity());
-        if (aiReindex != null) aiReindex.triggerAsync();
+        if (aiReindex != null) aiReindex.triggerProductAsync(saved.getProductId());
         return ResponseEntity.ok(saved);
     }
 
@@ -114,7 +114,7 @@ public class ProductController {
     public ResponseEntity<ProductDto> update(@RequestBody @NotNull @Valid final ProductDto productDto) {
         ProductDto updated = productService.update(productDto);
         if (inventorySync != null) inventorySync.syncQuantity(updated.getProductId(), updated.getQuantity());
-        if (aiReindex != null) aiReindex.triggerAsync();
+        if (aiReindex != null) aiReindex.triggerProductAsync(updated.getProductId());
         return ResponseEntity.ok(updated);
     }
 
@@ -123,7 +123,7 @@ public class ProductController {
                                              @RequestBody @NotNull @Valid final ProductDto productDto) {
         ProductDto updated = productService.update(productId, productDto);
         if (inventorySync != null) inventorySync.syncQuantity(updated.getProductId(), updated.getQuantity());
-        if (aiReindex != null) aiReindex.triggerAsync();
+        if (aiReindex != null) aiReindex.triggerProductAsync(updated.getProductId());
         return ResponseEntity.ok(updated);
     }
 
@@ -138,7 +138,7 @@ public class ProductController {
     @DeleteMapping("/{productId}")
     public ResponseEntity<Boolean> deleteById(@PathVariable("productId") final Integer productId) {
         productService.deleteById(productId);
-        if (aiReindex != null) aiReindex.triggerAsync();
+        if (aiReindex != null) aiReindex.triggerDeleteAsync(productId);
         return ResponseEntity.ok(true);
     }
 

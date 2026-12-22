@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -23,14 +23,17 @@ public class InventoryService {
     private static final Logger log = LoggerFactory.getLogger(InventoryService.class);
 
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
     private final RestClient productClient;
 
     @Autowired
     public InventoryService(JdbcTemplate jdbc,
+                            TransactionTemplate transactions,
                             RestClient.Builder builder,
                             @Value("${duot.store.product.url:http://product-service:8086/product}") String productUrl,
                             @Value("${duot.store.stock.key:}") String stockKey) {
         this.jdbc = jdbc;
+        this.transactions = transactions;
         this.productClient = builder.baseUrl(productUrl).defaultHeader("X-Stock-Key", stockKey).build();
     }
 
@@ -40,6 +43,7 @@ public class InventoryService {
     public record StockItem(int productId, int availableQuantity, int reservedQuantity, long version, OffsetDateTime updatedAt) {}
     public record ProductSnapshot(int productId, String productTitle, BigDecimal priceUnit, int quantity, boolean active) {}
     public record StockSyncEntry(int productId, int quantity) {}
+    private record ReserveTxOutcome(List<Line> lines, List<StockSyncEntry> syncEntries) {}
 
     public List<StockItem> listAll() {
         return jdbc.query("""
@@ -67,118 +71,143 @@ public class InventoryService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Inventory item not found: " + productId));
     }
 
-    @Transactional
     public StockItem upsertStock(int productId, int quantity, boolean syncToCatalog) {
         if (quantity < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock quantity must be >= 0");
         }
-        jdbc.update("""
-                insert into inventory_items (product_id, available_quantity, reserved_quantity, version, updated_at)
-                values (?, ?, 0, 0, now())
-                on conflict (product_id) do update
-                  set available_quantity = excluded.available_quantity,
-                      version = inventory_items.version + 1,
-                      updated_at = now()
-                """, productId, quantity);
+        StockItem saved = transactions.execute(tx -> {
+            jdbc.update("""
+                    insert into inventory_items (product_id, available_quantity, reserved_quantity, version, updated_at)
+                    values (?, ?, 0, 0, now())
+                    on conflict (product_id) do update
+                      set available_quantity = excluded.available_quantity,
+                          version = inventory_items.version + 1,
+                          updated_at = now()
+                    """, productId, quantity);
+            return getByProductId(productId);
+        });
         if (syncToCatalog) {
             syncCatalogReadModel(List.of(new StockSyncEntry(productId, quantity)));
         }
-        return getByProductId(productId);
+        return saved;
     }
 
-    @Transactional
     public List<Line> reserve(UUID reservationId, List<Item> rawItems) {
-        lockReservation(reservationId);
-        List<Line> existing = jdbc.query("""
-                select product_id, quantity, product_title, unit_price
-                from stock_reservation_lines where reservation_id = ? and released = false
-                order by product_id
-                """, (rs, n) -> new Line(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getBigDecimal(4)), reservationId);
-        if (!existing.isEmpty()) {
-            return existing;
-        }
-        Integer releasedCount = jdbc.queryForObject(
-                "select count(*) from stock_reservation_lines where reservation_id = ? and released = true",
-                Integer.class, reservationId);
-        if (releasedCount != null && releasedCount > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Reservation already released");
-        }
-
         List<Item> items = rawItems.stream().sorted(Comparator.comparing(Item::productId)).toList();
         if (items.stream().map(Item::productId).distinct().count() != items.size()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate products");
         }
 
-        Map<Integer, ProductSnapshot> snapshots = fetchSnapshots(items.stream().map(Item::productId).toList());
-        List<Line> reservedLines = new ArrayList<>();
-        List<StockSyncEntry> syncEntries = new ArrayList<>();
-
-        for (Item item : items) {
-            ProductSnapshot snap = snapshots.get(item.productId());
-            if (snap == null || !snap.active() || snap.priceUnit() == null || snap.priceUnit().signum() < 0) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Product unavailable: " + item.productId());
-            }
-            // Lazily seed inventory row from product-service if first seen
-            jdbc.update("""
-                    insert into inventory_items (product_id, available_quantity, reserved_quantity, version, updated_at)
-                    values (?, ?, 0, 0, now()) on conflict (product_id) do nothing
-                    """, item.productId(), Math.max(0, snap.quantity()));
-
-            List<Integer> remaining = jdbc.query("""
-                    update inventory_items
-                    set available_quantity = available_quantity - ?,
-                        reserved_quantity = reserved_quantity + ?,
-                        version = version + 1,
-                        updated_at = now()
-                    where product_id = ? and available_quantity >= ?
-                    returning available_quantity
-                    """, (rs, n) -> rs.getInt(1), item.quantity(), item.quantity(), item.productId(), item.quantity());
-            if (remaining.isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for product: " + item.productId());
-            }
-
-            jdbc.update("""
-                    insert into stock_reservation_lines (reservation_id, product_id, quantity, product_title, unit_price)
-                    values (?, ?, ?, ?, ?)
-                    """, reservationId, item.productId(), item.quantity(), snap.productTitle(), snap.priceUnit());
-
-            reservedLines.add(new Line(item.productId(), item.quantity(), snap.productTitle(), snap.priceUnit()));
-            syncEntries.add(new StockSyncEntry(item.productId(), remaining.getFirst()));
+        // Fast-path idempotency check outside TX to avoid unnecessary HTTP calls on retries.
+        List<Line> alreadyReserved = findActiveReservationLines(reservationId);
+        if (!alreadyReserved.isEmpty()) {
+            return alreadyReserved;
         }
 
-        syncCatalogReadModel(syncEntries);
-        log.info("Inventory reserved reservationId={} lines={}", reservationId, reservedLines.size());
-        return reservedLines;
+        // Fetch product snapshots BEFORE acquiring DB locks/Hikari connection.
+        Map<Integer, ProductSnapshot> snapshots = fetchSnapshots(items.stream().map(Item::productId).toList());
+
+        ReserveTxOutcome outcome = transactions.execute(tx -> {
+            lockReservation(reservationId);
+            List<Line> existing = findActiveReservationLines(reservationId);
+            if (!existing.isEmpty()) {
+                return new ReserveTxOutcome(existing, List.of());
+            }
+            Integer releasedCount = jdbc.queryForObject(
+                    "select count(*) from stock_reservation_lines where reservation_id = ? and released = true",
+                    Integer.class, reservationId);
+            if (releasedCount != null && releasedCount > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Reservation already released");
+            }
+
+            List<Line> reservedLines = new ArrayList<>();
+            List<StockSyncEntry> syncEntries = new ArrayList<>();
+
+            for (Item item : items) {
+                ProductSnapshot snap = snapshots.get(item.productId());
+                if (snap == null || !snap.active() || snap.priceUnit() == null || snap.priceUnit().signum() < 0) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Product unavailable: " + item.productId());
+                }
+                jdbc.update("""
+                        insert into inventory_items (product_id, available_quantity, reserved_quantity, version, updated_at)
+                        values (?, ?, 0, 0, now()) on conflict (product_id) do nothing
+                        """, item.productId(), Math.max(0, snap.quantity()));
+
+                List<Integer> remaining = jdbc.query("""
+                        update inventory_items
+                        set available_quantity = available_quantity - ?,
+                            reserved_quantity = reserved_quantity + ?,
+                            version = version + 1,
+                            updated_at = now()
+                        where product_id = ? and available_quantity >= ?
+                        returning available_quantity
+                        """, (rs, n) -> rs.getInt(1), item.quantity(), item.quantity(), item.productId(), item.quantity());
+                if (remaining.isEmpty()) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for product: " + item.productId());
+                }
+
+                jdbc.update("""
+                        insert into stock_reservation_lines (reservation_id, product_id, quantity, product_title, unit_price)
+                        values (?, ?, ?, ?, ?)
+                        """, reservationId, item.productId(), item.quantity(), snap.productTitle(), snap.priceUnit());
+
+                reservedLines.add(new Line(item.productId(), item.quantity(), snap.productTitle(), snap.priceUnit()));
+                syncEntries.add(new StockSyncEntry(item.productId(), remaining.getFirst()));
+            }
+
+            log.info("Inventory reserved reservationId={} lines={}", reservationId, reservedLines.size());
+            return new ReserveTxOutcome(reservedLines, syncEntries);
+        });
+
+        if (outcome == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Reservation failed");
+        }
+        // Sync catalog projection strictly AFTER DB commit.
+        syncCatalogReadModel(outcome.syncEntries());
+        return outcome.lines();
     }
 
-    @Transactional
     public void release(UUID reservationId) {
-        lockReservation(reservationId);
-        List<Item> lines = jdbc.query("""
-                select product_id, quantity from stock_reservation_lines
-                where reservation_id = ? and released = false order by product_id
-                """, (rs, n) -> new Item(rs.getInt(1), rs.getInt(2)), reservationId);
-        if (lines.isEmpty()) {
-            return;
-        }
-        List<StockSyncEntry> syncEntries = new ArrayList<>();
-        for (Item line : lines) {
-            List<Integer> updatedQty = jdbc.query("""
-                    update inventory_items
-                    set available_quantity = available_quantity + ?,
-                        reserved_quantity = greatest(reserved_quantity - ?, 0),
-                        version = version + 1,
-                        updated_at = now()
-                    where product_id = ?
-                    returning available_quantity
-                    """, (rs, n) -> rs.getInt(1), line.quantity(), line.quantity(), line.productId());
-            if (!updatedQty.isEmpty()) {
-                syncEntries.add(new StockSyncEntry(line.productId(), updatedQty.getFirst()));
+        List<StockSyncEntry> syncEntries = transactions.execute(tx -> {
+            lockReservation(reservationId);
+            List<Item> lines = jdbc.query("""
+                    select product_id, quantity from stock_reservation_lines
+                    where reservation_id = ? and released = false order by product_id
+                    """, (rs, n) -> new Item(rs.getInt(1), rs.getInt(2)), reservationId);
+            if (lines.isEmpty()) {
+                return List.<StockSyncEntry>of();
             }
+            List<StockSyncEntry> entries = new ArrayList<>();
+            for (Item line : lines) {
+                List<Integer> updatedQty = jdbc.query("""
+                        update inventory_items
+                        set available_quantity = available_quantity + ?,
+                            reserved_quantity = greatest(reserved_quantity - ?, 0),
+                            version = version + 1,
+                            updated_at = now()
+                        where product_id = ?
+                        returning available_quantity
+                        """, (rs, n) -> rs.getInt(1), line.quantity(), line.quantity(), line.productId());
+                if (!updatedQty.isEmpty()) {
+                    entries.add(new StockSyncEntry(line.productId(), updatedQty.getFirst()));
+                }
+            }
+            jdbc.update("update stock_reservation_lines set released = true where reservation_id = ?", reservationId);
+            log.info("Inventory released reservationId={} lines={}", reservationId, lines.size());
+            return entries;
+        });
+
+        if (syncEntries != null && !syncEntries.isEmpty()) {
+            syncCatalogReadModel(syncEntries);
         }
-        jdbc.update("update stock_reservation_lines set released = true where reservation_id = ?", reservationId);
-        syncCatalogReadModel(syncEntries);
-        log.info("Inventory released reservationId={} lines={}", reservationId, lines.size());
+    }
+
+    private List<Line> findActiveReservationLines(UUID reservationId) {
+        return jdbc.query("""
+                select product_id, quantity, product_title, unit_price
+                from stock_reservation_lines where reservation_id = ? and released = false
+                order by product_id
+                """, (rs, n) -> new Line(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getBigDecimal(4)), reservationId);
     }
 
     private Map<Integer, ProductSnapshot> fetchSnapshots(List<Integer> productIds) {

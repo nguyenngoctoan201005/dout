@@ -23,3 +23,17 @@ databaseChangeLog:
                 ('DUOT10', 'PERCENT', 10, 10000000, 1000000, 500, true),
                 ('FREESHIP', 'FIXED', 30000, 0, 30000, 1000, true)
               ON CONFLICT (code) DO NOTHING;
+
+  - changeSet:
+      id: promotion-service-0002-voucher-redemptions
+      author: duot-store
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE IF NOT EXISTS voucher_redemptions (
+                order_id integer PRIMARY KEY,
+                code varchar(40) NOT NULL REFERENCES vouchers(code),
+                discount_amount numeric NOT NULL,
+                released boolean NOT NULL DEFAULT false,
+                created_at timestamptz NOT NULL DEFAULT now()
+              );

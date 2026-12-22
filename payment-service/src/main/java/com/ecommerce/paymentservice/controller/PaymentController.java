@@ -17,11 +17,14 @@ import java.util.List;
 public class PaymentController {
     private final PaymentService payments;
     private final byte[] internalKey;
+    private final boolean sandboxEnabled;
 
     public PaymentController(PaymentService payments,
-                             @Value("${duot.store.stock.key:}") String internalKey) {
+                             @Value("${duot.store.stock.key:}") String internalKey,
+                             @Value("${duot.store.payment.sandbox.enabled:false}") boolean sandboxEnabled) {
         this.payments = payments;
         this.internalKey = internalKey.getBytes(StandardCharsets.UTF_8);
+        this.sandboxEnabled = sandboxEnabled;
     }
 
     @GetMapping("/api/payments")
@@ -44,12 +47,16 @@ public class PaymentController {
     @PostMapping("/api/payments/webhook")
     public PaymentService.Payment webhook(
             @RequestBody @Valid PaymentService.PaymentWebhook body,
-            @RequestHeader(value = "X-Payment-Signature", required = false) String signature) {
-        return payments.handleWebhook(body, signature);
+            @RequestHeader(value = "X-Payment-Signature", required = false) String signature,
+            @RequestHeader(value = "X-Payment-Timestamp", required = false) String timestamp) {
+        return payments.handleWebhook(body, signature, timestamp);
     }
 
     @PostMapping("/api/payments/{orderId}/sandbox-pay")
     public PaymentService.Payment sandboxPay(@PathVariable int orderId, Authentication auth) {
+        if (!sandboxEnabled) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sandbox payment is disabled");
+        }
         return payments.sandboxPay(auth.getName(), orderId);
     }
 

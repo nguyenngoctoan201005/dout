@@ -2,11 +2,14 @@ package com.ecommerce.orderservice.controller;
 
 import com.ecommerce.orderservice.service.CheckoutService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -14,9 +17,12 @@ import java.util.UUID;
 @RequestMapping("/api/orders")
 public class OrderController {
     private final CheckoutService checkout;
+    private final boolean sandboxEnabled;
 
-    public OrderController(CheckoutService checkout) {
+    public OrderController(CheckoutService checkout,
+                           @Value("${duot.store.payment.sandbox.enabled:false}") boolean sandboxEnabled) {
         this.checkout = checkout;
+        this.sandboxEnabled = sandboxEnabled;
     }
 
     @PostMapping
@@ -54,6 +60,9 @@ public class OrderController {
     @PostMapping("/{id}/pay")
     @PreAuthorize("hasAuthority('USER')")
     public CheckoutService.Order sandboxPay(@PathVariable int id, @AuthenticationPrincipal Jwt jwt) {
+        if (!sandboxEnabled) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sandbox payment is disabled");
+        }
         return checkout.confirmSandboxPayment(jwt.getSubject(), id);
     }
 

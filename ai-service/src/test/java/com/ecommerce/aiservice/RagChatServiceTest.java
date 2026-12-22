@@ -26,8 +26,11 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RagChatServiceTest {
@@ -205,5 +208,43 @@ class RagChatServiceTest {
         assertThat(insights.reviewCount()).isEqualTo(1);
         assertThat(insights.fitScores().gaming()).isGreaterThanOrEqualTo(90);
         assertThat(insights.summary()).contains("RTX 4050");
+    }
+
+    @Test
+    void reusesCachedCatalogAcrossConsecutiveRequests() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct office = sampleLaptop(202, "Lenovo ThinkPad E14", "Lenovo", 17_490_000L, "integrated");
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(office));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(
+                new Document("doc-2", "Lenovo ThinkPad E14", Map.of("type", "product", "productId", 202, "title", "Lenovo ThinkPad E14"))
+        ));
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+        service.chat(new ChatRequest("Laptop ThinkPad", List.of(), null, null));
+        service.chat(new ChatRequest("Laptop văn phòng", List.of(), null, null));
+
+        verify(catalogClient, times(1)).fetchAllProducts();
+    }
+
+    @Test
+    void generateDescriptionWrapsLlmFailureAsIllegalState() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+        when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("OpenRouter 503"));
+
+        RagChatService service = new RagChatService(
+                ChatClient.builder(chatModel), vectorStore, catalogClient, null,
+                props("test-openrouter-key", "openai/gpt-oss-20b")
+        );
+        var req = new com.ecommerce.aiservice.dto.AiDtos.GenerateDescriptionRequest(
+                "Lenovo ThinkPad E14", "Lenovo", "Core i5", "Iris Xe", 16, 512, "14 FHD", BigDecimal.valueOf(17_990_000)
+        );
+        assertThatThrownBy(() -> service.generateDescription(req))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("temporarily unavailable");
     }
 }

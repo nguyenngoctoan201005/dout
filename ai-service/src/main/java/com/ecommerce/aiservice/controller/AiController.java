@@ -17,6 +17,9 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,18 +47,18 @@ public class AiController {
     @PostMapping("/api/ai/chat")
     public ChatResponse chat(
             @RequestBody @Valid ChatRequest request,
-            @RequestHeader(value = "Authorization", required = false) String authorization) {
-        return ragChatService.chat(request, authorization);
+            @AuthenticationPrincipal Jwt jwt) {
+        return ragChatService.chat(request, toBearerHeader(jwt));
     }
 
     @PostMapping(value = "/api/ai/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamChat(
             @RequestBody @Valid ChatRequest request,
-            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @AuthenticationPrincipal Jwt jwt,
             HttpServletResponse response) {
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache");
-        return ragChatService.streamChat(request, authorization);
+        return ragChatService.streamChat(request, toBearerHeader(jwt));
     }
 
     @PostMapping("/api/ai/compare")
@@ -90,14 +93,40 @@ public class AiController {
     @PostMapping("/api/ai/reindex")
     @PreAuthorize("hasAuthority('ADMIN')")
     public ReindexResponse reindexAdmin() {
+        ragChatService.invalidateCatalogCache();
         return ingestionService.reindexAll();
     }
 
     @PostMapping("/internal/ai/reindex")
     public ReindexResponse reindexInternal(@RequestHeader("X-Internal-Key") String key) {
+        authorizeInternal(key);
+        ragChatService.invalidateCatalogCache();
+        return ingestionService.reindexAll();
+    }
+
+    @PostMapping("/internal/ai/reindex/{productId}")
+    public ReindexResponse reindexProductInternal(@RequestHeader("X-Internal-Key") String key,
+                                                  @PathVariable int productId) {
+        authorizeInternal(key);
+        ragChatService.invalidateCatalogCache();
+        return ingestionService.reindexProduct(productId);
+    }
+
+    @DeleteMapping("/internal/ai/reindex/{productId}")
+    public void deleteProductInternal(@RequestHeader("X-Internal-Key") String key,
+                                      @PathVariable int productId) {
+        authorizeInternal(key);
+        ragChatService.invalidateCatalogCache();
+        ingestionService.deleteProduct(productId);
+    }
+
+    private void authorizeInternal(String key) {
         if (internalKey.length == 0 || !MessageDigest.isEqual(internalKey, key.getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        return ingestionService.reindexAll();
+    }
+
+    private static String toBearerHeader(Jwt jwt) {
+        return jwt != null && jwt.getTokenValue() != null ? "Bearer " + jwt.getTokenValue() : null;
     }
 }

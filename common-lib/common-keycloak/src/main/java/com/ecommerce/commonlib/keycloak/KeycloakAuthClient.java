@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames.CLIENT_ID;
 import static org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames.CLIENT_SECRET;
@@ -48,6 +50,8 @@ public class KeycloakAuthClient {
 
     private static final String BEARER_SCHEME = "Bearer ";
     private static final String GRANT_AUTHORIZATION_CODE = "authorization_code";
+    private static final Pattern KEYCLOAK_ERROR_DETAIL =
+            Pattern.compile("\"(?:error_description|errorMessage|error)\"\\s*:\\s*\"([^\"]{1,200})\"");
     private static final String GRANT_CLIENT_CREDENTIALS = "client_credentials";
     private static final String CODE_VERIFIER = "code_verifier";
     private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE =
@@ -369,16 +373,30 @@ public class KeycloakAuthClient {
 
     private static BusinessException translate(RestClientResponseException ex) {
         int status = ex.getStatusCode().value();
-        log.warn("Keycloak HTTP {} — body: {}", status, ex.getResponseBodyAsString());
+        String body = ex.getResponseBodyAsString();
+        log.warn("Keycloak HTTP {} — body: {}", status, body);
+        String detail = extractErrorDetail(ex, body);
         return switch (status) {
-            case 400 -> BusinessException.badRequest("keycloak.bad.request", ex);
+            case 400 -> BusinessException.badRequest("keycloak.bad.request", ex, detail);
             case 401 -> BusinessException.unauthorized("keycloak.unauthorized", ex);
             case 403 -> BusinessException.forbidden("keycloak.forbidden", ex);
             case 404 -> BusinessException.notFound("keycloak.not.found", ex);
             case 409 -> BusinessException.conflict("keycloak.conflict", ex);
             default  -> status >= 500
                     ? BusinessException.serviceUnavailable("keycloak.service.unavailable", ex)
-                    : BusinessException.badRequest("keycloak.request.failed", ex);
+                    : BusinessException.badRequest("keycloak.request.failed", ex, detail);
         };
+    }
+
+    private static String extractErrorDetail(RestClientResponseException ex, String body) {
+        if (StringUtils.hasText(body)) {
+            Matcher matcher = KEYCLOAK_ERROR_DETAIL.matcher(body);
+            if (matcher.find()) {
+                return matcher.group(1);
+            }
+        }
+        return StringUtils.hasText(ex.getStatusText())
+                ? ex.getStatusText()
+                : "HTTP " + ex.getStatusCode().value();
     }
 }

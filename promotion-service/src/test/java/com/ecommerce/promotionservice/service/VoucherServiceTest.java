@@ -13,6 +13,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -45,5 +47,27 @@ class VoucherServiceTest {
         VoucherService.ValidationResult res = service.validate("old", BigDecimal.valueOf(500_000));
         assertThat(res.valid()).isFalse();
         assertThat(res.message()).contains("expired");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void redeemIsIdempotentForSameOrderId() {
+        var service = new VoucherService(jdbc);
+        var existing = new VoucherService.RedeemResponse("DUOT10", BigDecimal.valueOf(1_000_000));
+        when(jdbc.query(contains("from voucher_redemptions where order_id = ?"), any(RowMapper.class), eq(42)))
+                .thenReturn(List.of(existing));
+
+        VoucherService.RedeemResponse res = service.redeem("DUOT10", BigDecimal.valueOf(20_000_000), 42);
+        assertThat(res.discountAmount()).isEqualByComparingTo("1000000");
+        verify(jdbc, never()).update(contains("used_count = used_count + 1"), anyString());
+    }
+
+    @Test
+    void releaseDoesNotDecrementTwiceForSameOrderId() {
+        var service = new VoucherService(jdbc);
+        when(jdbc.update(contains("update voucher_redemptions set released = true"), eq(42))).thenReturn(0);
+
+        service.release("DUOT10", 42);
+        verify(jdbc, never()).update(contains("used_count = greatest"), anyString());
     }
 }
