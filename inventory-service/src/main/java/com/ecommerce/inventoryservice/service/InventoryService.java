@@ -1,5 +1,6 @@
 package com.ecommerce.inventoryservice.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.slf4j.Logger;
@@ -8,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
@@ -21,19 +23,37 @@ import java.util.stream.Collectors;
 @Service
 public class InventoryService {
     private static final Logger log = LoggerFactory.getLogger(InventoryService.class);
+    public static final String STOCK_CHANGED_TOPIC = "inventory.stock.changed";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final RestClient productClient;
+    private final ObjectMapper objectMapper;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final boolean kafkaEnabled;
+
+    public InventoryService(JdbcTemplate jdbc,
+                            TransactionTemplate transactions,
+                            RestClient.Builder builder,
+                            String productUrl,
+                            String stockKey) {
+        this(jdbc, transactions, builder, new ObjectMapper(), null, false, productUrl, stockKey);
+    }
 
     @Autowired
     public InventoryService(JdbcTemplate jdbc,
                             TransactionTemplate transactions,
                             RestClient.Builder builder,
+                            ObjectMapper objectMapper,
+                            @Autowired(required = false) KafkaTemplate<String, String> kafkaTemplate,
+                            @Value("${duot.store.kafka.enabled:false}") boolean kafkaEnabled,
                             @Value("${duot.store.product.url:http://product-service:8086/product}") String productUrl,
                             @Value("${duot.store.stock.key:}") String stockKey) {
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.objectMapper = objectMapper;
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafkaEnabled = kafkaEnabled;
         this.productClient = builder.baseUrl(productUrl).defaultHeader("X-Stock-Key", stockKey).build();
     }
 
@@ -227,6 +247,20 @@ public class InventoryService {
 
     private void syncCatalogReadModel(List<StockSyncEntry> entries) {
         if (entries.isEmpty()) return;
+        if (kafkaEnabled && kafkaTemplate != null) {
+            try {
+                String key = String.valueOf(entries.getFirst().productId());
+                String payload = objectMapper.writeValueAsString(Map.of(
+                        "eventId", UUID.randomUUID().toString(),
+                        "entries", entries,
+                        "occurredAt", OffsetDateTime.now().toString()
+                ));
+                kafkaTemplate.send(STOCK_CHANGED_TOPIC, key, payload);
+                return;
+            } catch (Exception ex) {
+                log.warn("Kafka stock-changed publish failed, falling back to REST: {}", ex.getMessage());
+            }
+        }
         try {
             productClient.put()
                     .uri("/internal/products/stock-sync")

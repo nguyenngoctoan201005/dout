@@ -1,5 +1,6 @@
 package com.ecommerce.paymentservice.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -8,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,22 +33,44 @@ public class PaymentService {
     private static final Set<String> TERMINAL_STATES = Set.of("CANCELLED", "REFUND_PENDING", "REFUNDED");
     private static final long WEBHOOK_MAX_SKEW_SECONDS = 300L;
 
+    private static final String NOTIFICATION_TOPIC = "notification.events";
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final RestClient orderClient;
     private final RestClient notificationClient;
     private final byte[] webhookSecret;
+    private final ObjectMapper objectMapper;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final boolean kafkaEnabled;
+
+    public PaymentService(JdbcTemplate jdbc,
+                          TransactionTemplate transactions,
+                          RestClient.Builder builder,
+                          String orderUrl,
+                          String notificationUrl,
+                          String internalKey,
+                          String webhookSecret) {
+        this(jdbc, transactions, builder, new ObjectMapper(), null, false,
+                orderUrl, notificationUrl, internalKey, webhookSecret);
+    }
 
     @Autowired
     public PaymentService(JdbcTemplate jdbc,
                           TransactionTemplate transactions,
                           RestClient.Builder builder,
+                          ObjectMapper objectMapper,
+                          @Autowired(required = false) KafkaTemplate<String, String> kafkaTemplate,
+                          @Value("${duot.store.kafka.enabled:false}") boolean kafkaEnabled,
                           @Value("${duot.store.order.url:http://order-service:8084/order}") String orderUrl,
                           @Value("${duot.store.notification.url:http://notification-service:8091/notification}") String notificationUrl,
                           @Value("${duot.store.stock.key:}") String internalKey,
                           @Value("${duot.store.payment.webhook-secret:}") String webhookSecret) {
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.objectMapper = objectMapper;
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafkaEnabled = kafkaEnabled;
         this.orderClient = builder.clone().baseUrl(orderUrl).defaultHeader("X-Internal-Key", internalKey).build();
         this.notificationClient = builder.clone().baseUrl(notificationUrl).defaultHeader("X-Internal-Key", internalKey).build();
         this.webhookSecret = (webhookSecret == null ? "" : webhookSecret.trim()).getBytes(StandardCharsets.UTF_8);
@@ -209,6 +233,21 @@ public class PaymentService {
     }
 
     private void notifyEmail(String recipient, String subject, String body) {
+        if (kafkaEnabled && kafkaTemplate != null) {
+            try {
+                String payload = objectMapper.writeValueAsString(Map.of(
+                        "eventId", UUID.randomUUID().toString(),
+                        "recipient", recipient,
+                        "subject", subject,
+                        "body", body,
+                        "eventType", "PAYMENT"
+                ));
+                kafkaTemplate.send(NOTIFICATION_TOPIC, recipient, payload);
+                return;
+            } catch (Exception ex) {
+                log.warn("Kafka payment notification publish failed, falling back to REST: {}", ex.getMessage());
+            }
+        }
         try {
             notificationClient.post()
                     .uri("/internal/notifications/send")

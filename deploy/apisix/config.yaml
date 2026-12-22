@@ -6,6 +6,8 @@ deployment:
   role: data_plane
   role_data_plane:
     config_provider: yaml
+nginx_config:
+  worker_processes: 2
 apisix:
   node_listen: 9080
   enable_server_tokens: false

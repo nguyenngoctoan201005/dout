@@ -65,6 +65,37 @@ public class NotificationService {
     }
 
     public NotificationLog send(SendRequest req) {
+        return sendInternal(null, req, false);
+    }
+
+    /**
+     * Idempotent entry point for Kafka consumers: skips already-processed {@code eventId}s
+     * and propagates transient SMTP failures so {@code @RetryableTopic} can retry / route to DLT.
+     */
+    public NotificationLog sendForEvent(String eventId, SendRequest req) {
+        if (eventId != null && !eventId.isBlank()) {
+            Integer count = jdbc.queryForObject(
+                    "select count(*) from notification_logs where event_id = ?", Integer.class, eventId);
+            if (count != null && count > 0) {
+                log.info("Skipping duplicate notification eventId={}", eventId);
+                return null;
+            }
+        }
+        return sendInternal(eventId, req, true);
+    }
+
+    public void recordDeadLetter(String eventId, SendRequest req, String reason) {
+        String eventType = (req.eventType() == null || req.eventType().isBlank()) ? "GENERAL" : req.eventType().trim();
+        String email = resolveEmail(req.recipient());
+        String truncated = reason != null && reason.length() > 490 ? reason.substring(0, 490) : reason;
+        jdbc.update("""
+                insert into notification_logs (event_id, recipient, recipient_email, event_type, subject, body, status, error_message)
+                values (?, ?, ?, ?, ?, ?, 'FAILED', ?)
+                on conflict (event_id) where event_id is not null do nothing
+                """, eventId, req.recipient(), email, eventType, req.subject(), req.body(), truncated);
+    }
+
+    private NotificationLog sendInternal(String eventId, SendRequest req, boolean throwOnMailFailure) {
         String eventType = (req.eventType() == null || req.eventType().isBlank()) ? "GENERAL" : req.eventType().trim();
         String email = resolveEmail(req.recipient());
         String status = "SENT";
@@ -81,6 +112,9 @@ public class NotificationService {
                 mailSender.send(message);
                 log.info("Email sent to={} event={} subject={}", email, eventType, req.subject());
             } catch (Exception ex) {
+                if (throwOnMailFailure) {
+                    throw new IllegalStateException("Email delivery failed to " + email, ex);
+                }
                 status = "FAILED";
                 error = ex.getMessage();
                 if (error != null && error.length() > 490) {
@@ -93,10 +127,10 @@ public class NotificationService {
         }
 
         Long id = jdbc.queryForObject("""
-                insert into notification_logs (recipient, recipient_email, event_type, subject, body, status, error_message)
-                values (?, ?, ?, ?, ?, ?, ?)
+                insert into notification_logs (event_id, recipient, recipient_email, event_type, subject, body, status, error_message)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
                 returning id
-                """, Long.class, req.recipient(), email, eventType, req.subject(), req.body(), status, error);
+                """, Long.class, eventId, req.recipient(), email, eventType, req.subject(), req.body(), status, error);
         return new NotificationLog(id == null ? 0L : id, req.recipient(), email, eventType,
                 req.subject(), req.body(), status, error, OffsetDateTime.now());
     }

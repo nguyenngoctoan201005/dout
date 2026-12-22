@@ -93,10 +93,59 @@ services:
     networks:
       - ecommerce-network
 
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: kafka
+    mem_limit: 640m
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+    networks:
+      - ecommerce-network
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: kafka-ui
+    profiles: ["tools"]
+    mem_limit: 384m
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8082:8080"   # Kafka UI web console
+    environment:
+      KAFKA_CLUSTERS_0_NAME: duot-store-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - ecommerce-network
+
   apisix:
     image: apache/apisix:3.9.1-debian
     container_name: apisix
-    mem_limit: 256m
+    mem_limit: 384m
     security_opt:
       - no-new-privileges:true
     ports:
@@ -177,6 +226,8 @@ services:
       DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
       DUOT_STORE_INVENTORY_URL: http://inventory-service:8085/inventory
       DUOT_STORE_AI_URL: http://ai-service:8092/ai
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_LIQUIBASE_CONTEXTS: local-demo
@@ -186,6 +237,8 @@ services:
     depends_on:
       db-provision:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -210,6 +263,8 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
       DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
       DUOT_STORE_PRODUCT_URL: http://product-service:8086/product
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventoryservice
@@ -218,6 +273,8 @@ services:
     depends_on:
       db-provision:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -276,6 +333,8 @@ services:
       DUOT_STORE_PAYMENT_SANDBOX_ENABLED: ${DUOT_STORE_PAYMENT_SANDBOX_ENABLED:-false}
       DUOT_STORE_ORDER_URL: http://order-service:8084/order
       DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paymentservice
@@ -284,6 +343,8 @@ services:
     depends_on:
       db-provision:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -313,6 +374,8 @@ services:
       DUOT_STORE_PROMOTION_URL: http://promotion-service:8087/promotion
       DUOT_STORE_PAYMENT_URL: http://payment-service:8089/payment
       DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orderservice
@@ -321,6 +384,8 @@ services:
     depends_on:
       db-provision:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -346,6 +411,8 @@ services:
       DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
       DUOT_STORE_ORDER_URL: http://order-service:8084/order
       DUOT_STORE_NOTIFICATION_URL: http://notification-service:8091/notification
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/warrantyservice
@@ -354,6 +421,8 @@ services:
     depends_on:
       db-provision:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -379,6 +448,8 @@ services:
       DUOT_STORE_STOCK_KEY: ${DUOT_STORE_STOCK_KEY:?Set DUOT_STORE_STOCK_KEY in .env}
       MAIL_HOST: mailpit
       MAIL_PORT: "1025"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notificationservice
@@ -389,6 +460,8 @@ services:
         condition: service_completed_successfully
       mailpit:
         condition: service_started
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -422,6 +495,8 @@ services:
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-bge-m3:latest}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DUOT_STORE_KAFKA_ENABLED: "true"
       JWT_ISSUER_URI: http://localhost:8080/realms/ecommerce
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/aiservice
@@ -432,6 +507,8 @@ services:
         condition: service_completed_successfully
       product-service:
         condition: service_started
+      kafka:
+        condition: service_healthy
     networks:
       - ecommerce-network
 
@@ -471,3 +548,4 @@ networks:
     driver: bridge
 volumes:
   postgres_data:
+  kafka_data:

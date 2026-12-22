@@ -85,6 +85,16 @@ def stock(product_id):
     return product["quantity"]
 
 
+def wait_for_stock(product_id, expected, timeout_sec=10):
+    observed = None
+    for _ in range(timeout_sec * 4):
+        observed = stock(product_id)
+        if observed == expected:
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"Product {product_id}: expected stock {expected}, got {observed}")
+
+
 def main():
     customer = token("testuser", "testpass")
     admin = token("adminuser", "adminpass")
@@ -142,7 +152,7 @@ def main():
         winner = next(index for index, result in enumerate(results) if result[0] == 200)
         order_id = int(results[winner][1]["orderId"])
         assert place(keys[winner])[1]["orderId"] == order_id
-        assert stock(product_id) == 0
+        wait_for_stock(product_id, 0)
 
         # Recreate the committed state seen if the response from product-service
         # was lost after stock was reserved, before order-service saved PLACED.
@@ -151,7 +161,7 @@ def main():
             WHERE id={order_id} AND note='{order_note}';
         """)
         wait_for_order(order_id, "PLACED")
-        assert stock(product_id) == 0
+        wait_for_stock(product_id, 0)
         assert request("/api/orders/warranties", customer, "POST",
                        {"orderId": order_id, "productId": product_id, "issue": "QA"})[0] == 404
 
@@ -162,7 +172,7 @@ def main():
                 WHERE id={order_id} AND note='{order_note}';
             """)
             wait_for_order(order_id, "CANCELLED")
-            assert stock(product_id) == 1
+            wait_for_stock(product_id, 1)
 
         code, completed_order = place(uuid.uuid4())
         assert code == 200, (code, completed_order)
@@ -217,7 +227,7 @@ def run_isolated():
     try:
         subprocess.run(COMPOSE + [
             "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180",
-            "auth-service", "product-service", "inventory-service", "promotion-service",
+            "kafka", "auth-service", "product-service", "inventory-service", "promotion-service",
             "payment-service", "order-service", "warranty-service", "notification-service",
             "mailpit", "apisix"
         ], cwd=ROOT, check=True)

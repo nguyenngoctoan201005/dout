@@ -1,6 +1,6 @@
 # DuoT Store — Nền tảng thương mại điện tử kinh doanh laptop
 
-**DuoT Store** là hệ thống thương mại điện tử chuyên kinh doanh laptop được xây dựng theo kiến trúc **9 Microservices (Java 21 / Spring Boot 3.3.5 / Spring AI 1.0.0)** kết hợp **Frontend Monorepo (Next.js 16 / React 19 / Tailwind CSS v4)**, định tuyến tập trung qua **Apache APISIX**, xác thực **Keycloak OIDC (PKCE S256)**, tư vấn **AI RAG (OpenRouter + Ollama `bge-m3:latest` + PostgreSQL `pgvector`)** và gửi email thực tế trên môi trường local qua **Mailpit**.
+**DuoT Store** là hệ thống thương mại điện tử chuyên kinh doanh laptop được xây dựng theo kiến trúc **9 Microservices (Java 21 / Spring Boot 3.3.5 / Spring AI 1.0.0 / Spring Kafka)** kết hợp **Frontend Monorepo (Next.js 16 / React 19 / Tailwind CSS v4)**, định tuyến tập trung qua **Apache APISIX**, xác thực **Keycloak OIDC (PKCE S256)**, truyền sự kiện bất đồng bộ qua **Apache Kafka 3.9 (KRaft)**, tư vấn **AI RAG (OpenRouter + Ollama `bge-m3:latest` + PostgreSQL `pgvector`)** và gửi email thực tế trên môi trường local qua **Mailpit**.
 
 ---
 
@@ -25,22 +25,23 @@ flowchart LR
     ORD -. S2S REST .-> INV
     ORD -. S2S REST .-> PROMO
     ORD -. S2S REST .-> PAY
-    ORD -. S2S REST .-> NOTIF
-    INV -. CQRS Sync .-> PROD
-    PROD -. Auto Reindex .-> AI
+    ORD & PAY & WAR -. "Kafka: notification.events" .-> KAFKA["Apache Kafka 3.9 KRaft (:9092)"]
+    INV -. "Kafka: inventory.stock.changed" .-> KAFKA
+    PROD -. "Kafka: product.catalog.changed" .-> KAFKA
+    KAFKA --> NOTIF
+    KAFKA --> PROD
+    KAFKA --> AI
     AI -. Catalog Fetch .-> PROD
     AI -. Embedding bge-m3 .-> OLLAMA["Ollama Local (:11434)"]
     AI -. Chat LLM .-> OR["OpenRouter API"]
     PAY -. Callback .-> ORD
     WAR -. Verify Order .-> ORD
-    WAR -. Email .-> NOTIF
-    PAY -. Email .-> NOTIF
 
     NOTIF --> MP["Mailpit SMTP / Web Inbox (:8025)"]
     AUTH & PROD & INV & PROMO & PAY & ORD & WAR & NOTIF & AI & KC --> PG[("PostgreSQL 16 + pgvector (10 DB tách biệt)")]
 ```
 
-### Danh sách thành phần (14 container trong Docker Compose)
+### Danh sách thành phần (16 container trong Docker Compose)
 
 | Thành phần | Cổng | Database & Role riêng | Trách nhiệm chính |
 | --- | --- | --- | --- |
@@ -57,6 +58,8 @@ flowchart LR
 | `apisix` | `9081`, `9091` | — | API Gateway: định tuyến 9 service, rate limit, CORS, security headers, `X-Request-Id`, Prometheus metrics. |
 | `keycloak` | `8080` | `keycloak` (`duot_identity`) | Identity Provider (OIDC/OAuth2, JWT JWKS, RBAC, brute-force protection). |
 | `mailpit` | `8025` | — | Hộp thư SMTP local giúp xem trực tiếp toàn bộ email HTML hệ thống gửi ra. |
+| `kafka` | `9092` *(nội bộ)* | — | Apache Kafka 3.9 (KRaft): hàng đợi sự kiện cho `notification.events`, `inventory.stock.changed`, `product.catalog.changed` kèm Retry + DLT. |
+| `kafka-ui` | `8082` | — | Giao diện web giám sát trực tiếp các topic, message và consumer group của Kafka *(profile `tools`, bật bằng `docker compose --profile tools up -d kafka-ui`)*. |
 | `postgres` | `5432` | 10 database tách biệt | `pgvector/pgvector:pg16` — tự động tạo DB, phân quyền và bật extension `vector` qua `db-provision` + Liquibase migrations. |
 
 Thư viện dùng chung nội bộ: `common-lib` gồm 5 module (`common-core`, `common-security`, `common-logging`, `common-keycloak`, `common-spring`).
@@ -124,6 +127,7 @@ docker compose ps
 | **Storefront (Khách hàng)** | http://localhost:3000 | `testuser` / `testpass` |
 | **Admin Portal (Quản trị)** | http://localhost:3001/admin/dashboard | `adminuser` / `adminpass` |
 | **Mailpit (Hộp thư Email)** | http://localhost:8025 | *(không cần đăng nhập)* |
+| **Kafka UI (Event Monitor)** | http://localhost:8082 | *(bật bằng `--profile tools`)* |
 | **APISIX API Gateway** | http://localhost:9081 | — |
 | **Keycloak Console** | http://localhost:8080 | Theo `KEYCLOAK_ADMIN` trong `.env` |
 

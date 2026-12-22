@@ -25,6 +25,20 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: ${JWT_ISSUER_URI:http://localhost:8080/realms/ecommerce}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    admin:
+      auto-create: ${DUOT_STORE_KAFKA_ENABLED:false}
+    listener:
+      auto-startup: ${DUOT_STORE_KAFKA_ENABLED:false}
+    consumer:
+      group-id: ai-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
   ai:
     model:
       chat: openai
@@ -58,6 +72,8 @@ spring:
 ---
 duot:
   store:
+    kafka:
+      enabled: ${DUOT_STORE_KAFKA_ENABLED:false}
     stock:
       key: ${DUOT_STORE_STOCK_KEY:}
     product:

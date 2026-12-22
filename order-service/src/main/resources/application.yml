@@ -25,6 +25,22 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: ${JWT_ISSUER_URI:http://localhost:8080/realms/ecommerce}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    admin:
+      auto-create: ${DUOT_STORE_KAFKA_ENABLED:false}
+    listener:
+      auto-startup: false
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+---
+duot:
+  store:
+    kafka:
+      enabled: ${DUOT_STORE_KAFKA_ENABLED:false}
 ---
 management:
   server:

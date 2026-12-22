@@ -3,17 +3,10 @@ package com.ecommerce.authservice.mapper;
 import com.ecommerce.authservice.dto.request.RegisterRequest;
 import com.ecommerce.authservice.dto.response.UserResponse;
 import com.ecommerce.authservice.entity.User;
-import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Component;
 
 @Component
 public class UserMapper {
-
-    private final ModelMapper modelMapper;
-
-    public UserMapper(ModelMapper modelMapper) {
-        this.modelMapper = modelMapper;
-    }
 
     public UserResponse toResponse(User user) {
         return UserResponse.builder()
@@ -28,10 +21,18 @@ public class UserMapper {
     }
 
     public User toEntity(RegisterRequest request) {
-        return modelMapper.map(request, User.class);
+        User user = new User();
+        mergeToEntity(request, user);
+        return user;
     }
 
     public void mergeToEntity(RegisterRequest source, User target) {
-        modelMapper.map(source, target);
+        if (source == null || target == null) return;
+        if (source.getFullName() != null) target.setFullName(source.getFullName());
+        if (source.getUsername() != null) target.setUsername(source.getUsername());
+        if (source.getEmail() != null) target.setEmail(source.getEmail());
+        if (source.getGender() != null) target.setGender(source.getGender());
+        if (source.getPhone() != null) target.setPhone(source.getPhone());
+        if (source.getAvatar() != null) target.setAvatar(source.getAvatar());
     }
 }

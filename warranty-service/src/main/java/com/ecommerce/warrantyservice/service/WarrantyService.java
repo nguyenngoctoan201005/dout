@@ -1,5 +1,6 @@
 package com.ecommerce.warrantyservice.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -7,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -16,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class WarrantyService {
@@ -45,17 +48,36 @@ public class WarrantyService {
     public record VerifiedOrderItem(String productTitle, OffsetDateTime completedAt,
                                     String customerName, String phone) {}
 
+    private static final String NOTIFICATION_TOPIC = "notification.events";
+
     private final JdbcTemplate jdbc;
     private final RestClient orderClient;
     private final RestClient notificationClient;
+    private final ObjectMapper objectMapper;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final boolean kafkaEnabled;
+
+    public WarrantyService(JdbcTemplate jdbc,
+                           RestClient.Builder builder,
+                           String orderUrl,
+                           String notificationUrl,
+                           String internalKey) {
+        this(jdbc, builder, new ObjectMapper(), null, false, orderUrl, notificationUrl, internalKey);
+    }
 
     @Autowired
     public WarrantyService(JdbcTemplate jdbc,
                            RestClient.Builder builder,
+                           ObjectMapper objectMapper,
+                           @Autowired(required = false) KafkaTemplate<String, String> kafkaTemplate,
+                           @Value("${duot.store.kafka.enabled:false}") boolean kafkaEnabled,
                            @Value("${duot.store.order.url:http://order-service:8084/order}") String orderUrl,
                            @Value("${duot.store.notification.url:http://notification-service:8091/notification}") String notificationUrl,
                            @Value("${duot.store.stock.key:}") String internalKey) {
         this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafkaEnabled = kafkaEnabled;
         this.orderClient = builder.clone().baseUrl(orderUrl).defaultHeader("X-Internal-Key", internalKey).build();
         this.notificationClient = builder.clone().baseUrl(notificationUrl).defaultHeader("X-Internal-Key", internalKey).build();
     }
@@ -155,6 +177,21 @@ public class WarrantyService {
     }
 
     private void notifyEmail(String recipient, String subject, String body) {
+        if (kafkaEnabled && kafkaTemplate != null) {
+            try {
+                String payload = objectMapper.writeValueAsString(Map.of(
+                        "eventId", UUID.randomUUID().toString(),
+                        "recipient", recipient,
+                        "subject", subject,
+                        "body", body,
+                        "eventType", "WARRANTY"
+                ));
+                kafkaTemplate.send(NOTIFICATION_TOPIC, recipient, payload);
+                return;
+            } catch (Exception ex) {
+                log.warn("Kafka warranty notification publish failed, falling back to REST: {}", ex.getMessage());
+            }
+        }
         try {
             notificationClient.post()
                     .uri("/internal/notifications/send")

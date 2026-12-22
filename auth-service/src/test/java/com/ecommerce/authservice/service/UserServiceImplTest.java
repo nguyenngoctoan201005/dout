@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -44,7 +43,7 @@ class UserServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        userMapper = new UserMapper(new ModelMapper());
+        userMapper = new UserMapper();
         userService = new UserServiceImpl(userRepository, userMapper, roleService, keycloakAuthClient);
     }
 

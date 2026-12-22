@@ -1,5 +1,6 @@
 package com.ecommerce.inventoryservice.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -82,5 +84,35 @@ class InventoryServiceTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(ex -> ((ResponseStatusException) ex).getStatusCode())
                 .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reservePublishesStockChangedEventToKafkaWhenEnabled() {
+        KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        var kafkaService = new InventoryService(
+                jdbc, transactions, builder, new ObjectMapper(), kafkaTemplate, true,
+                "http://product-service:8086/product", "test-key"
+        );
+
+        UUID resId = UUID.randomUUID();
+        when(jdbc.query(contains("from stock_reservation_lines where reservation_id = ? and released = false"), any(RowMapper.class), eq(resId)))
+                .thenReturn(List.of());
+        when(jdbc.queryForObject(contains("released = true"), eq(Integer.class), eq(resId))).thenReturn(0);
+        when(jdbc.query(contains("update inventory_items"), any(RowMapper.class), eq(1), eq(1), eq(20), eq(1)))
+                .thenReturn(List.of(4));
+
+        server.expect(requestTo("http://product-service:8086/product/internal/products/batch?ids=20"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        "[{\"productId\":20,\"productTitle\":\"ASUS Zenbook\",\"priceUnit\":22990000,\"quantity\":5,\"active\":true}]",
+                        MediaType.APPLICATION_JSON));
+
+        List<InventoryService.Line> lines = kafkaService.reserve(resId, List.of(new InventoryService.Item(20, 1)));
+        assertThat(lines).hasSize(1);
+        verify(kafkaTemplate).send(eq(InventoryService.STOCK_CHANGED_TOPIC), eq("20"), contains("\"productId\":20"));
+        server.verify();
     }
 }

@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -40,7 +39,7 @@ class UserControllerTest {
 
     @BeforeEach
     void setUp() {
-        userMapper = new UserMapper(new ModelMapper());
+        userMapper = new UserMapper();
         userController = new UserController(userService, userMapper);
     }
 

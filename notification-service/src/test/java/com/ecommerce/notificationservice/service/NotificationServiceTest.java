@@ -35,7 +35,7 @@ class NotificationServiceTest {
         MimeMessage mimeMessage = new MimeMessage(Session.getInstance(new Properties()));
         when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
         when(jdbc.queryForObject(contains("insert into notification_logs"), eq(Long.class),
-                eq("testuser"), eq("testuser@duotstore.local"), eq("ORDER"),
+                isNull(), eq("testuser"), eq("testuser@duotstore.local"), eq("ORDER"),
                 eq("Order #1"), eq("Placed"), eq("SENT"), isNull()))
                 .thenReturn(10L);
 
@@ -46,5 +46,19 @@ class NotificationServiceTest {
         assertThat(log.id()).isEqualTo(10L);
         assertThat(log.status()).isEqualTo("SENT");
         verify(mailSender).send(mimeMessage);
+    }
+
+    @Test
+    void sendForEventSkipsDuplicateEventId() {
+        when(jdbc.queryForObject(contains("where event_id = ?"), eq(Integer.class), eq("evt-dup")))
+                .thenReturn(1);
+
+        var service = new NotificationService(jdbc, mailSender, "no-reply@duotstore.local", true);
+        NotificationService.NotificationLog result = service.sendForEvent(
+                "evt-dup",
+                new NotificationService.SendRequest("testuser", "Order #1", "Placed", "ORDER"));
+
+        assertThat(result).isNull();
+        verifyNoInteractions(mailSender);
     }
 }

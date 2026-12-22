@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +38,7 @@ public class CheckoutService {
     private static final BigDecimal FREE_SHIPPING_THRESHOLD = BigDecimal.valueOf(15_000_000);
     private static final int MAX_RECOVERY_RETRIES = 20;
     private static final Set<String> ALLOWED_PAYMENT_METHODS = Set.of("COD", "VNPAY", "MOMO");
+    private static final String NOTIFICATION_TOPIC = "notification.events";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -47,12 +49,29 @@ public class CheckoutService {
     private final RestClient notificationClient;
     private final CircuitBreaker stockCircuitBreaker;
     private final Retry stockRetry;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final boolean kafkaEnabled;
+
+    public CheckoutService(JdbcTemplate jdbc, TransactionTemplate transactions, ObjectMapper json,
+                           RestClient.Builder builder,
+                           CircuitBreakerRegistry circuitBreakerRegistry,
+                           RetryRegistry retryRegistry,
+                           String inventoryUrl,
+                           String promotionUrl,
+                           String paymentUrl,
+                           String notificationUrl,
+                           String internalKey) {
+        this(jdbc, transactions, json, builder, circuitBreakerRegistry, retryRegistry,
+                null, false, inventoryUrl, promotionUrl, paymentUrl, notificationUrl, internalKey);
+    }
 
     @Autowired
     public CheckoutService(JdbcTemplate jdbc, TransactionTemplate transactions, ObjectMapper json,
                            RestClient.Builder builder,
                            CircuitBreakerRegistry circuitBreakerRegistry,
                            RetryRegistry retryRegistry,
+                           @Autowired(required = false) KafkaTemplate<String, String> kafkaTemplate,
+                           @Value("${duot.store.kafka.enabled:false}") boolean kafkaEnabled,
                            @Value("${duot.store.inventory.url:http://inventory-service:8085/inventory}") String inventoryUrl,
                            @Value("${duot.store.promotion.url:http://promotion-service:8087/promotion}") String promotionUrl,
                            @Value("${duot.store.payment.url:http://payment-service:8089/payment}") String paymentUrl,
@@ -61,6 +80,8 @@ public class CheckoutService {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.json = json;
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafkaEnabled = kafkaEnabled;
         this.stockClient = builder.clone().baseUrl(inventoryUrl).defaultHeader("X-Stock-Key", internalKey).build();
         this.promotionClient = builder.clone().baseUrl(promotionUrl).defaultHeader("X-Internal-Key", internalKey).build();
         this.paymentClient = builder.clone().baseUrl(paymentUrl).defaultHeader("X-Internal-Key", internalKey).build();
@@ -662,6 +683,21 @@ public class CheckoutService {
 
     private void notifyCustomer(String recipient, String subject, String body, String eventType) {
         if (!StringUtils.hasText(recipient)) return;
+        if (kafkaEnabled && kafkaTemplate != null) {
+            try {
+                String payload = json.writeValueAsString(Map.of(
+                        "eventId", UUID.randomUUID().toString(),
+                        "recipient", recipient,
+                        "subject", subject,
+                        "body", body,
+                        "eventType", eventType
+                ));
+                kafkaTemplate.send(NOTIFICATION_TOPIC, recipient, payload);
+                return;
+            } catch (Exception ex) {
+                log.warn("Kafka notification publish failed, falling back to REST recipient={} reason={}", recipient, ex.getMessage());
+            }
+        }
         try {
             notificationClient.post()
                     .uri("/internal/notifications/send")

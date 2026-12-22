@@ -18,3 +18,13 @@ databaseChangeLog:
               );
 
               CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notification_logs (recipient, created_at DESC);
+
+  - changeSet:
+      id: notification-service-0002-event-idempotency
+      author: duot-store
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS event_id varchar(64);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_notifications_event_id
+                ON notification_logs (event_id) WHERE event_id IS NOT NULL;

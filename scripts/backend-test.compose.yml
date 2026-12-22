@@ -5,6 +5,11 @@ services:
   mailpit:
     container_name: !reset null
     ports: !reset []
+  kafka:
+    container_name: !reset null
+  kafka-ui:
+    container_name: !reset null
+    ports: !reset []
   keycloak:
     container_name: !reset null
     ports: !override
