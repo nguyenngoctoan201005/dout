@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { ArrowLeftRight, Laptop, SlidersHorizontal, X } from "lucide-react";
 import { useProducts, useCategories } from "@/hooks";
 import { productApi } from "@ecommerce/lib/api";
+import { formatPrice } from "@ecommerce/lib/utils";
 import { Button, Pagination, EmptyState, Modal, ModalBody } from "@ecommerce/ui";
 import type { Product } from "@ecommerce/lib/types";
 import { useRouter } from "@/i18n/navigation";
@@ -17,46 +18,77 @@ import { SortSelect } from "@/components/ui/SortSelect";
 import { FilterSidebar, FilterGroup, FilterButton } from "@/components/ui/FilterSidebar";
 import { productsStyles as s } from "./products.styles";
 
+const MAX_PRICE_CAP = 50000000;
+
 const PRICE_RANGES = [
-  [0, 50000000, "anyBudget"],
+  [0, MAX_PRICE_CAP, "anyBudget"],
   [0, 15000000, "under15"],
   [15000000, 25000000, "from15to25"],
-  [25000000, 50000000, "over25"],
+  [25000000, MAX_PRICE_CAP, "over25"],
 ] as const;
 
 const FILTER_CONTROL_CLS =
   "w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-navy placeholder:text-slate-400 focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 transition-all";
 
+function parsePriceParam(value: string | null, fallback: number): number {
+  if (!value) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 function ProductsContent() {
+  const searchParams = useSearchParams();
+  const [compared, setCompared] = useState<Product[]>([]);
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+
+  return (
+    <ProductsContentInner
+      key={searchParams.toString()}
+      searchParams={searchParams}
+      compared={compared}
+      setCompared={setCompared}
+      compareModalOpen={compareModalOpen}
+      setCompareModalOpen={setCompareModalOpen}
+    />
+  );
+}
+
+function ProductsContentInner({
+  searchParams,
+  compared,
+  setCompared,
+  compareModalOpen,
+  setCompareModalOpen,
+}: {
+  searchParams: ReturnType<typeof useSearchParams>;
+  compared: Product[];
+  setCompared: React.Dispatch<React.SetStateAction<Product[]>>;
+  compareModalOpen: boolean;
+  setCompareModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
   const t = useTranslations("Products");
   const router = useRouter();
-  const searchParams = useSearchParams();
   const urlCategoryParam = searchParams.get("categoryId");
   const urlCategoryId = urlCategoryParam ? Number(urlCategoryParam) : undefined;
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState("productId,desc");
-  const [categorySelection, setCategorySelection] = useState<{ fromUrl: string | null; value: number | undefined }>({
-    fromUrl: urlCategoryParam,
-    value: urlCategoryId,
-  });
-  const selectedCategory = categorySelection.fromUrl === urlCategoryParam ? categorySelection.value : urlCategoryId;
+  const [selectedCategory, setSelectedCategoryState] = useState<number | undefined>(
+    urlCategoryId && !Number.isNaN(urlCategoryId) ? urlCategoryId : undefined
+  );
   const setSelectedCategory = (next: number | undefined) => {
-    setCategorySelection({ fromUrl: urlCategoryParam, value: next });
+    setSelectedCategoryState(next);
     setPage(0);
   };
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const urlMaxPrice = searchParams.get("maxPrice");
-  const [priceRange, setPriceRange] = useState<[number, number]>([
-    0,
-    urlMaxPrice && !Number.isNaN(Number(urlMaxPrice)) ? Number(urlMaxPrice) : 50000000,
+  const [priceRange, setPriceRange] = useState<[number, number]>(() => [
+    parsePriceParam(searchParams.get("minPrice"), 0),
+    parsePriceParam(searchParams.get("maxPrice"), MAX_PRICE_CAP),
   ]);
 
   const [brand, setBrand] = useState(searchParams.get("brand") ?? "");
-  const [debouncedBrand, setDebouncedBrand] = useState(brand);
+  const [debouncedBrand, setDebouncedBrand] = useState(brand.trim());
   const [ram, setRam] = useState(searchParams.get("minRamGb") ?? searchParams.get("ramGb") ?? "");
   const [gpuType, setGpuType] = useState(searchParams.get("gpuType") ?? "");
-  const [compared, setCompared] = useState<Product[]>([]);
-  const [compareModalOpen, setCompareModalOpen] = useState(false);
   const improvements = useTranslations("Improvements");
   const search = searchParams.get("search") ?? undefined;
 
@@ -150,11 +182,18 @@ function ProductsContent() {
     });
   }
   if (hasCustomPrice) {
+    const customPriceLabel = activePriceEntry
+      ? improvements(activePriceEntry[2])
+      : priceRange[0] > 0 && priceRange[1] < MAX_PRICE_CAP
+        ? `${formatPrice(priceRange[0])} – ${formatPrice(priceRange[1])}`
+        : priceRange[0] > 0
+          ? `≥ ${formatPrice(priceRange[0])}`
+          : `≤ ${formatPrice(priceRange[1])}`;
     activePills.push({
       key: "price",
-      label: activePriceEntry ? improvements(activePriceEntry[2]) : `${t("priceTitle")}`,
+      label: customPriceLabel,
       onClear: () => {
-        setPriceRange([0, 50000000]);
+        setPriceRange([0, MAX_PRICE_CAP]);
         setPage(0);
       },
     });
@@ -166,9 +205,9 @@ function ProductsContent() {
     setDebouncedBrand("");
     setRam("");
     setGpuType("");
-    setPriceRange([0, 50000000]);
+    setPriceRange([0, MAX_PRICE_CAP]);
     setPage(0);
-    if (search) router.push("/products");
+    if (searchParams.toString()) router.push("/products");
   };
 
   return (

@@ -496,7 +496,7 @@ function ProductReviewsSection({ product }: { product: Product }) {
       setComment("");
       toast.success(t("submitReview"));
       queryClient.invalidateQueries({ queryKey: ["product-reviews", product.productId] });
-      queryClient.invalidateQueries({ queryKey: ["product", String(product.productId)] });
+      queryClient.invalidateQueries({ queryKey: ["product", product.productId] });
     },
     onError: () => {
       toast.error(t("reviewSubmitError"));

@@ -118,7 +118,7 @@ function OrderCard({ order, claims }: { order: Order; claims: WarrantyClaim[] | 
     onSuccess: () => {
       setConfirmCancelOpen(false);
       toast.success(t("cancelSuccess", { id: order.orderId }));
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["my-orders"] });
       queryClient.invalidateQueries({ queryKey: ["order-detail", order.orderId] });
     },
     onError: () => {
@@ -130,7 +130,7 @@ function OrderCard({ order, claims }: { order: Order; claims: WarrantyClaim[] | 
     mutationFn: () => orderApi.sandboxPay(order.orderId),
     onSuccess: () => {
       toast.success(t("paySuccess", { id: order.orderId }));
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["my-orders"] });
       queryClient.invalidateQueries({ queryKey: ["order-detail", order.orderId] });
     },
     onError: () => {

@@ -9,7 +9,8 @@ COPY packages/lib/package.json packages/lib/
 COPY packages/ui/package.json packages/ui/
 RUN pnpm install --frozen-lockfile
 COPY . .
-ENV NEXT_PUBLIC_API_URL=http://localhost:9081
+ARG NEXT_PUBLIC_API_URL=
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 RUN pnpm --filter @ecommerce/web build && pnpm --filter @ecommerce/admin build
 
 FROM node:24-alpine
@@ -25,4 +26,6 @@ COPY --from=builder --chown=node:node /app/apps/web/public/products ./admin/apps
 COPY --chown=node:node start.sh /app/start.sh
 USER node
 EXPOSE 3000 3001
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+  CMD wget -q -O /dev/null http://127.0.0.1:3000/ && wget -q -O /dev/null http://127.0.0.1:3001/ || exit 1
 CMD ["sh", "/app/start.sh"]

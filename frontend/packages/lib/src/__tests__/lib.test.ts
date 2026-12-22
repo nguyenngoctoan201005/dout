@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   calculateShippingFee,
   FREE_SHIPPING_THRESHOLD,
@@ -11,6 +14,7 @@ import {
   SHIPPING_FEE,
 } from "../utils.ts";
 import { useCartStore } from "../store/cartStore.ts";
+import { useShippingProfileStore, getShippingProfileKey } from "../store/shippingProfileStore.ts";
 import type { Product } from "../types.ts";
 
 function makeJwt(claims: Record<string, unknown>): string {
@@ -52,6 +56,8 @@ describe("@ecommerce/lib security & utility helpers", () => {
     assert.equal(isSafeInternalPath("/admin/orders", ["/admin"]), true);
     assert.equal(isSafeInternalPath("https://evil.example/phish", ["/admin"]), false);
     assert.equal(isSafeInternalPath("//evil.example/admin", ["/admin"]), false);
+    assert.equal(isSafeInternalPath("/admin/../products", ["/admin"]), false);
+    assert.equal(isSafeInternalPath("/admin\r\nSet-Cookie: a=b", ["/admin"]), false);
     assert.equal(isSafeInternalPath("/products", ["/admin"]), false);
   });
 
@@ -93,4 +99,47 @@ describe("@ecommerce/lib cartStore stock capping", () => {
     useCartStore.getState().addItem({ ...sampleLaptop, productId: 102, quantity: 0 }, 1);
     assert.equal(useCartStore.getState().totalItems(), 0);
   });
+});
+
+describe("@ecommerce/lib shippingProfileStore", () => {
+  it("stores and resolves per-user shipping profiles safely", () => {
+    const key = getShippingProfileKey({ id: 7, username: "alice", email: "alice@example.com", fullName: "Alice", gender: "OTHER", roles: [] });
+    assert.ok(key.length > 0);
+    useShippingProfileStore.getState().saveProfile(key, {
+      fullName: "Alice Nguyen",
+      phone: "0912345678",
+      city: "TP. Hồ Chí Minh",
+      district: "Quận 1",
+      address: "123 Lê Lợi",
+    });
+    const stored = useShippingProfileStore.getState().profiles[key];
+    assert.equal(stored?.fullName, "Alice Nguyen");
+    assert.equal(stored?.city, "TP. Hồ Chí Minh");
+  });
+});
+
+function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const full = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      keys.push(...flattenKeys(v as Record<string, unknown>, full));
+    } else {
+      keys.push(full);
+    }
+  }
+  return keys.sort();
+}
+
+describe("i18n message catalog parity (web & admin)", () => {
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+  const frontendRoot = resolve(currentDir, "../../../..");
+
+  for (const app of ["web", "admin"] as const) {
+    it(`keeps vi.json and en.json keys identical in apps/${app}`, () => {
+      const vi = JSON.parse(readFileSync(resolve(frontendRoot, `apps/${app}/messages/vi.json`), "utf8")) as Record<string, unknown>;
+      const en = JSON.parse(readFileSync(resolve(frontendRoot, `apps/${app}/messages/en.json`), "utf8")) as Record<string, unknown>;
+      assert.deepEqual(flattenKeys(vi), flattenKeys(en));
+    });
+  }
 });

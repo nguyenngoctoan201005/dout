@@ -3,14 +3,21 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { CheckCircle, CreditCard, Truck, MapPin, Ticket } from "lucide-react";
-import { useCartStore, useAuthStore, toast } from "@ecommerce/lib/store";
+import {
+  useCartStore,
+  useAuthStore,
+  useShippingProfileStore,
+  getShippingProfileKey,
+  toast,
+} from "@ecommerce/lib/store";
 import { calculateShippingFee, formatPrice } from "@ecommerce/lib/utils";
 import { Button, Input } from "@ecommerce/ui";
 import { orderApi, voucherApi } from "@ecommerce/lib/api";
 import type { Order } from "@ecommerce/lib/types";
-import { useRouter } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import StepIndicator from "@/components/checkout/StepIndicator";
 import OrderSummary from "@/components/cart/OrderSummary";
+import { VIETNAM_PROVINCES, getDistrictsByProvince } from "@/data/vietnamLocations";
 import { checkoutPageStyles as s } from "./checkout.styles";
 
 type Step = 1 | 2 | 3;
@@ -19,10 +26,57 @@ const emptySubscribe = () => () => { };
 
 export default function CheckoutPage() {
   const router = useRouter();
+  const { user, isAuthenticated } = useAuthStore();
+  const userKey = getShippingProfileKey(user);
+  const savedProfile = useShippingProfileStore((state) =>
+    userKey ? state.profiles[userKey] ?? null : null
+  );
+  const saveProfile = useShippingProfileStore((state) => state.saveProfile);
+  const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!isAuthenticated) router.replace("/login?redirect=/checkout");
+  }, [hydrated, isAuthenticated, router]);
+
+  if (!hydrated || !isAuthenticated) return null;
+
+  return (
+    <CheckoutFlow
+      key={userKey ?? "anon"}
+      userKey={userKey}
+      userFullName={user?.fullName ?? ""}
+      userPhone={user?.phone ?? ""}
+      savedProfile={savedProfile}
+      saveProfile={saveProfile}
+    />
+  );
+}
+
+interface SavedShippingProfile {
+  fullName: string;
+  phone: string;
+  city: string;
+  district: string;
+  address: string;
+}
+
+function CheckoutFlow({
+  userKey,
+  userFullName,
+  userPhone,
+  savedProfile,
+  saveProfile,
+}: {
+  userKey: string;
+  userFullName: string;
+  userPhone: string;
+  savedProfile: SavedShippingProfile | null;
+  saveProfile: (userKey: string, profile: SavedShippingProfile) => void;
+}) {
+  const router = useRouter();
   const t = useTranslations("Checkout");
   const { items, totalPrice, clearCart } = useCartStore();
-  const { user, isAuthenticated } = useAuthStore();
-  const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [step, setStep] = useState<Step>(1);
   const [loading, setLoading] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
@@ -31,30 +85,29 @@ export default function CheckoutPage() {
   const [voucherCode, setVoucherCode] = useState("");
   const [appliedVoucher, setAppliedVoucher] = useState<{ code: string; discount: number } | null>(null);
   const [voucherFeedback, setVoucherFeedback] = useState<string | null>(null);
+  const [saveAsDefault, setSaveAsDefault] = useState(true);
 
   const [shipping, setShipping] = useState({
-    fullName: user?.fullName ?? "",
-    phone: user?.phone ?? "",
-    address: "",
-    city: "",
-    district: "",
+    fullName: savedProfile?.fullName || userFullName || "",
+    phone: savedProfile?.phone || userPhone || "",
+    address: savedProfile?.address || "",
+    city: savedProfile?.city || "",
+    district: savedProfile?.district || "",
     note: "",
   });
 
   const attempt = useRef<{ payload: string; id: string } | null>(null);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (!isAuthenticated) router.replace("/login?redirect=/checkout");
-    else if (items.length === 0 && step !== 3) router.replace("/cart");
-  }, [hydrated, isAuthenticated, items.length, router, step]);
+    if (items.length === 0 && step !== 3) router.replace("/cart");
+  }, [items.length, router, step]);
 
-  if (!hydrated || !isAuthenticated || (items.length === 0 && step !== 3)) return null;
+  if (items.length === 0 && step !== 3) return null;
 
   const steps = [
     { num: 1, label: t("stepShipping"), icon: MapPin },
-    { num: 2, label: t("paymentMethod"), icon: CreditCard },
-    { num: 3, label: t("successTitle"), icon: CheckCircle },
+    { num: 2, label: t("stepPayment"), icon: CreditCard },
+    { num: 3, label: t("stepConfirm"), icon: CheckCircle },
   ];
 
   const subtotal = totalPrice();
@@ -89,7 +142,13 @@ export default function CheckoutPage() {
   };
 
   const validateShipping = (): boolean => {
-    if (!shipping.fullName.trim() || !shipping.phone.trim() || !shipping.address.trim() || !shipping.city.trim()) {
+    if (
+      !shipping.fullName.trim() ||
+      !shipping.phone.trim() ||
+      !shipping.address.trim() ||
+      !shipping.city.trim() ||
+      !shipping.district.trim()
+    ) {
       setErrorMsg(t("validationErr"));
       return false;
     }
@@ -178,8 +237,22 @@ export default function CheckoutPage() {
             <ShippingStep
               shipping={shipping}
               onChange={setShipping}
+              hasSavedProfile={Boolean(savedProfile?.city && savedProfile?.address)}
+              saveAsDefault={saveAsDefault}
+              onSaveAsDefaultChange={setSaveAsDefault}
               onNext={() => {
-                if (validateShipping()) setStep(2);
+                if (validateShipping()) {
+                  if (saveAsDefault && userKey) {
+                    saveProfile(userKey, {
+                      fullName: shipping.fullName,
+                      phone: shipping.phone,
+                      city: shipping.city,
+                      district: shipping.district,
+                      address: shipping.address,
+                    });
+                  }
+                  setStep(2);
+                }
               }}
             />
           )}
@@ -229,22 +302,53 @@ type ShippingData = {
 };
 
 function ShippingStep({
-  shipping, onChange, onNext,
+  shipping,
+  onChange,
+  hasSavedProfile,
+  saveAsDefault,
+  onSaveAsDefaultChange,
+  onNext,
 }: {
   shipping: ShippingData;
   onChange: React.Dispatch<React.SetStateAction<ShippingData>>;
+  hasSavedProfile: boolean;
+  saveAsDefault: boolean;
+  onSaveAsDefaultChange: (checked: boolean) => void;
   onNext: () => void;
 }) {
   const t = useTranslations("Checkout");
-  const set = (key: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+  const districts = getDistrictsByProvince(shipping.city);
+  const set = (key: keyof ShippingData) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     onChange((prev: ShippingData) => ({ ...prev, [key]: e.target.value }));
+
+  const handleCityChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextCity = e.target.value;
+    onChange((prev: ShippingData) => ({
+      ...prev,
+      city: nextCity,
+      district: "",
+    }));
+  };
 
   return (
     <div className={s.card}>
-      <div className={s.cardHead}>
-        <Truck className="h-5 w-5 text-primary-500" />
-        <h2 className={s.cardTitle}>{t("stepShipping")}</h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Truck className="h-5 w-5 text-primary-500" />
+          <h2 className={s.cardTitle}>{t("stepShipping")}</h2>
+        </div>
+        <Link
+          href="/profile"
+          className="text-xs font-semibold text-primary-600 hover:text-primary-700 hover:underline"
+        >
+          {t("manageInProfile")}
+        </Link>
       </div>
+      {hasSavedProfile && (
+        <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2 text-xs font-medium text-primary-700">
+          {t("autofilledFromProfile")}
+        </div>
+      )}
       <div className={s.fields}>
         <div className={s.grid2}>
           <Input label={t("fullName")} required value={shipping.fullName} onChange={set("fullName")} />
@@ -253,16 +357,52 @@ function ShippingStep({
         <Input label={t("address")} required placeholder={t("addressPlaceholder")} value={shipping.address} onChange={set("address")} />
         <div className={s.grid2}>
           <div>
-            <label className={s.fieldLabel}>{t("city")}</label>
-            <select value={shipping.city} onChange={set("city")} className={s.select}>
+            <label htmlFor="checkout-city" className={s.fieldLabel}>{t("city")}</label>
+            <select
+              id="checkout-city"
+              required
+              value={shipping.city}
+              onChange={handleCityChange}
+              className={s.select}
+            >
               <option value="">{t("selectCity")}</option>
-              {["TP. H\u1ED3 Ch\u00ED Minh", "H\u00E0 N\u1ED9i", "\u0110\u00E0 N\u1EB5ng", "C\u1EA7n Th\u01A1", "H\u1EA3i Ph\u00F2ng"].map((c) => (
-                <option key={c} value={c}>{c}</option>
+              {VIETNAM_PROVINCES.map((province) => (
+                <option key={province.name} value={province.name}>
+                  {province.name}
+                </option>
               ))}
             </select>
           </div>
-          <Input label={t("district")} value={shipping.district} onChange={set("district")} />
+          <div>
+            <label htmlFor="checkout-district" className={s.fieldLabel}>{t("district")}</label>
+            <select
+              id="checkout-district"
+              required
+              value={shipping.district}
+              onChange={set("district")}
+              disabled={!shipping.city}
+              className={`${s.select} disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed`}
+            >
+              <option value="">
+                {shipping.city ? t("selectDistrict") : t("selectCityFirst")}
+              </option>
+              {districts.map((dist) => (
+                <option key={dist} value={dist}>
+                  {dist}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={saveAsDefault}
+            onChange={(e) => onSaveAsDefaultChange(e.target.checked)}
+            className="h-4 w-4 rounded accent-primary-600"
+          />
+          <span>{t("saveAsDefaultAddress")}</span>
+        </label>
         <div>
           <label className={s.fieldLabel}>{t("note")}</label>
           <textarea
@@ -332,22 +472,37 @@ function PaymentStep({
         ))}
       </div>
 
-      <div className="mb-5 rounded-xl border border-gray-200 p-3">
-        <div className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700">
-          <Ticket className="h-4 w-4 text-primary-500" />
+      <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-navy">
+          <Ticket className="h-4 w-4 text-primary-600" />
           <span>{t("voucherSection")}</span>
         </div>
-        <div className="flex gap-2">
-          <Input
-            aria-label="Voucher code"
-            placeholder="DUOT10"
-            value={voucherCode}
-            onChange={(e) => onVoucherCodeChange(e.target.value)}
-          />
-          <Button type="button" variant="outline" onClick={onApplyVoucher}>{t("apply")}</Button>
+        <div className="flex items-stretch gap-2.5">
+          <div className="flex-1 min-w-0">
+            <Input
+              aria-label="Voucher code"
+              placeholder="VD: DUOT10, FREESHIP"
+              value={voucherCode}
+              onChange={(e) => onVoucherCodeChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  onApplyVoucher();
+                }
+              }}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={onApplyVoucher}
+            className="shrink-0 whitespace-nowrap px-5"
+          >
+            {t("apply")}
+          </Button>
         </div>
         {voucherFeedback && (
-          <p className={`mt-1.5 text-xs ${appliedVoucher ? "text-green-600" : "text-red-500"}`}>
+          <p className={`mt-2 text-xs font-medium ${appliedVoucher ? "text-emerald-700" : "text-rose-600"}`}>
             {voucherFeedback}
           </p>
         )}

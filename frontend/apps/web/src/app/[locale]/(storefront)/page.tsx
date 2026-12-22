@@ -1,18 +1,22 @@
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import {
-  ArrowRight, Cpu, CreditCard, Gamepad2, GraduationCap,
-  Briefcase, ShieldCheck, Sparkles, Truck, BadgeCheck,
+  ArrowRight, Cpu, CreditCard, Flame, Gamepad2, GraduationCap,
+  Briefcase, HardDrive, Monitor, ShieldCheck, Sparkles, Truck, BadgeCheck, Zap,
 } from "lucide-react";
 import type { Product } from "@ecommerce/lib/types";
 import { formatPrice } from "@ecommerce/lib/utils";
-import ProductCard from "@/components/product/ProductCard";
+import HomeCatalogSection from "@/components/home/HomeCatalogSection";
 import { Link } from "@/i18n/navigation";
 
 export default async function HomePage() {
   const t = await getTranslations("Home");
   const products = await loadCatalog();
-  const spotlight = products && products.length > 0 ? products[0] : null;
+  const spotlight = pickFeaturedDeal(products);
+  const spotlightDiscount =
+    spotlight?.originalPrice && spotlight.originalPrice > spotlight.priceUnit
+      ? Math.round(((spotlight.originalPrice - spotlight.priceUnit) / spotlight.originalPrice) * 100)
+      : 0;
 
   const perks = [
     { icon: BadgeCheck, title: t("perk1Title"), desc: t("perk1Desc"), accent: "bg-primary-50 text-primary-600" },
@@ -72,7 +76,7 @@ export default async function HomePage() {
               {t("heroHeadline")}
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+            <p className="max-w-lg text-base leading-relaxed text-slate-700">
               {t("heroDescription")}
             </p>
 
@@ -86,78 +90,117 @@ export default async function HomePage() {
               </Link>
               <Link
                 href={{ pathname: "/products", query: { gpuType: "dedicated" } }}
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-navy ring-1 ring-slate-200 shadow-2xs hover:bg-sky-50 hover:ring-sky-300 hover:text-primary-700 transition-colors"
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-navy ring-1 ring-slate-300 shadow-2xs hover:bg-sky-50 hover:ring-sky-400 hover:text-primary-700 transition-colors"
               >
-                <Gamepad2 className="h-4 w-4 text-primary-500" />
+                <Gamepad2 className="h-4 w-4 text-primary-600" />
                 {t("heroGamingBtn")}
               </Link>
             </div>
           </div>
 
-          {/* Live Flagship Spotlight (Bright Floating Card) */}
+          {/* Upgraded Featured Deal Card */}
           {spotlight && (
             <div className="lg:col-span-5">
               <Link
                 href={`/products/${spotlight.productId}`}
-                className="group block rounded-3xl bg-white p-5 shadow-xl shadow-sky-900/8 ring-1 ring-slate-200/80 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-2xl hover:ring-primary-300"
+                className="group block overflow-hidden rounded-3xl bg-white shadow-xl shadow-sky-900/10 ring-1 ring-sky-200/90 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-2xl hover:ring-primary-400"
               >
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-primary-700 ring-1 ring-sky-200/80">
-                    {t("heroSpotlightLabel")}
+                {/* Deal Header Banner Strip */}
+                <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-slate-900 via-[#0F172A] to-[#1E3A8A] px-5 py-2.5 text-white">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-sky-300">
+                    <Flame className="h-4 w-4 text-amber-400" />
+                    {t("heroDealBadge")}
                   </span>
-                  {spotlight.brand && (
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      {spotlight.brand}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {spotlightDiscount > 0 && (
+                      <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                        -{spotlightDiscount}%
+                      </span>
+                    )}
+                    {spotlight.brand && (
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        {spotlight.brand}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="relative mb-4 aspect-[16/10] w-full overflow-hidden rounded-2xl bg-gradient-to-b from-slate-50 to-sky-50/50 p-4">
-                  {spotlight.imageUrl ? (
-                    <Image
-                      src={spotlight.imageUrl}
-                      alt={spotlight.productTitle}
-                      fill
-                      priority
-                      className="object-contain p-3 transition-transform duration-500 group-hover:scale-105"
-                      sizes="(max-width: 1024px) 100vw, 40vw"
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center">
-                      <Cpu className="h-12 w-12 text-primary-300" />
+                <div className="p-5">
+                  <div className="relative mb-4 aspect-[16/9] w-full overflow-hidden rounded-2xl bg-[#E5E8EC] ring-1 ring-slate-200/80">
+                    {spotlight.imageUrl ? (
+                      <Image
+                        src={spotlight.imageUrl}
+                        alt={spotlight.productTitle}
+                        fill
+                        priority
+                        className="object-contain transition-transform duration-500 group-hover:scale-105"
+                        sizes="(max-width: 1024px) 100vw, 40vw"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center">
+                        <Cpu className="h-12 w-12 text-primary-300" />
+                      </div>
+                    )}
+                  </div>
+
+                  <h2 className="text-lg font-extrabold text-navy group-hover:text-primary-600 transition-colors line-clamp-1">
+                    {spotlight.productTitle}
+                  </h2>
+
+                  {/* 2x2 Visual Icon Spec Grid */}
+                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-slate-50 p-3 text-xs text-slate-700 ring-1 ring-slate-200/70">
+                    {spotlight.cpu && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Cpu className="h-3.5 w-3.5 shrink-0 text-primary-600" />
+                        <span className="truncate font-semibold" title={spotlight.cpu}>{spotlight.cpu}</span>
+                      </div>
+                    )}
+                    {spotlight.gpu && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Zap className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        <span className="truncate font-semibold" title={spotlight.gpu}>{spotlight.gpu}</span>
+                      </div>
+                    )}
+                    {(spotlight.ramGb || spotlight.ssdGb) && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <HardDrive className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                        <span className="truncate font-semibold">
+                          {[
+                            spotlight.ramGb ? `${spotlight.ramGb}GB` : null,
+                            spotlight.ssdGb
+                              ? spotlight.ssdGb >= 1000
+                                ? `${spotlight.ssdGb / 1000}TB`
+                                : `${spotlight.ssdGb}GB`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" / ")}
+                        </span>
+                      </div>
+                    )}
+                    {spotlight.screen && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+                        <span className="truncate font-medium text-slate-600" title={spotlight.screen}>{spotlight.screen}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                    <div>
+                      <p className="text-xl font-extrabold text-primary-600">
+                        {formatPrice(spotlight.priceUnit)}
+                      </p>
+                      {spotlight.originalPrice && spotlight.originalPrice > spotlight.priceUnit && (
+                        <p className="text-xs font-medium text-slate-500 line-through">
+                          {formatPrice(spotlight.originalPrice)}
+                        </p>
+                      )}
                     </div>
-                  )}
-                </div>
-
-                <h2 className="text-lg font-extrabold text-navy group-hover:text-primary-600 transition-colors">
-                  {spotlight.productTitle}
-                </h2>
-
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {spotlight.ramGb && (
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                      RAM {spotlight.ramGb}GB
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-sky-500/25 group-hover:from-sky-600 group-hover:to-blue-700 transition-all">
+                      {t("heroViewDetail")} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </span>
-                  )}
-                  {spotlight.ssdGb && (
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                      SSD {spotlight.ssdGb >= 1000 ? `${spotlight.ssdGb / 1000}TB` : `${spotlight.ssdGb}GB`}
-                    </span>
-                  )}
-                  {spotlight.gpu && (
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 truncate max-w-[180px]">
-                      {spotlight.gpu}
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
-                  <p className="text-xl font-extrabold text-primary-600">
-                    {formatPrice(spotlight.priceUnit)}
-                  </p>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-primary-600 group-hover:translate-x-0.5 transition-transform">
-                    {t("heroViewDetail")} <ArrowRight className="h-3.5 w-3.5" />
-                  </span>
+                  </div>
                 </div>
               </Link>
             </div>
@@ -173,7 +216,7 @@ export default async function HomePage() {
             return (
               <div
                 key={perk.title}
-                className="flex items-start gap-3.5 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"
+                className="flex items-start gap-3.5 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-[0_2px_10px_-2px_rgba(15,23,42,0.06)] hover:shadow-md hover:border-primary-300 transition-all"
               >
                 <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${perk.accent}`}>
                   <Icon className="h-5 w-5" />
@@ -200,7 +243,7 @@ export default async function HomePage() {
               <Link
                 key={item.title}
                 href={item.href}
-                className={`group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-gradient-to-br ${item.gradient} p-6 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
+                className={`group flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-gradient-to-br ${item.gradient} p-6 shadow-[0_2px_10px_-2px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-8px_rgba(15,23,42,0.14)]`}
               >
                 <div>
                   <div className={`mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl shadow-md ${item.iconBox}`}>
@@ -218,55 +261,25 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Featured Catalog */}
-      <section className="mx-auto max-w-7xl px-4 pt-12">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-2xl font-extrabold tracking-tight text-navy">
-                {t("homeCatalogTitle")}
-              </h2>
-              {products && products.length > 0 && (
-                <span className="rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700 ring-1 ring-inset ring-primary-600/15">
-                  {products.length}
-                </span>
-              )}
-            </div>
-            <p className="mt-1 text-sm text-muted">{t("homeCatalogSubtitle")}</p>
-          </div>
-          <Link
-            href="/products"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-navy shadow-2xs hover:border-primary-400 hover:bg-primary-50/50 hover:text-primary-700 transition-colors"
-          >
-            {t("viewAll")}
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        {products === null ? (
-          <p role="alert" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-muted">
-            {t("homeCatalogError")}
-          </p>
-        ) : products.length === 0 ? (
-          <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-muted">
-            {t("homeCatalogEmpty")}
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {products.map((product) => (
-              <ProductCard key={product.productId} product={product} />
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Featured Catalog with Instant Quick Filter Tabs & Compare Bar */}
+      <HomeCatalogSection products={products} />
     </div>
   );
+}
+
+function pickFeaturedDeal(products: Product[] | null): Product | null {
+  if (!products || products.length === 0) return null;
+  const inStockDiscounted = products.find(
+    (p) => p.quantity > 0 && p.originalPrice != null && p.originalPrice > p.priceUnit
+  );
+  if (inStockDiscounted) return inStockDiscounted;
+  return products.find((p) => p.quantity > 0) ?? products[0];
 }
 
 async function loadCatalog(): Promise<Product[] | null> {
   try {
     const api = process.env.CATALOG_API_ORIGIN || "http://localhost:9080";
-    const response = await fetch(new URL("/api/products/paging?size=12", api), {
+    const response = await fetch(new URL("/api/products/paging?size=48", api), {
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });

@@ -57,15 +57,15 @@ export default function AdminAuthGuard({ children }: { children: React.ReactNode
     return (
       <div className={s.screen} role="alert">
         <ShieldAlert className="h-12 w-12 text-red-500 mb-3" />
-        <h1 className="text-xl font-bold text-gray-900 mb-2">403 — Access Denied</h1>
+        <h1 className="text-xl font-bold text-gray-900 mb-2">{t("accessDeniedTitle")}</h1>
         <p className="text-sm text-gray-600 mb-6 text-center max-w-md">
-          Administrator privileges (ADMIN role) are required to access this portal.
+          {t("accessDeniedDesc")}
         </p>
         <div className="flex gap-3">
           <a href={getStorefrontUrl(locale)}>
-            <Button variant="outline">Back to Store</Button>
+            <Button variant="outline">{t("backToStore")}</Button>
           </a>
-          <Button onClick={() => logoutMutation.mutate()}>Sign out</Button>
+          <Button onClick={() => logoutMutation.mutate()}>{t("signOut")}</Button>
         </div>
       </div>
     );

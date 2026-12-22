@@ -22,6 +22,12 @@ export const useAuthStore = create<AuthState>()(
         set({ user, token, refreshToken, idToken: idToken ?? null, isAuthenticated: true });
       },
 
+      updateUser: (patch) => {
+        set((state) => ({
+          user: state.user ? { ...state.user, ...patch } : null,
+        }));
+      },
+
       updateTokens: (token: string, refreshToken?: string | null, idToken?: string | null) => {
         try {
           if (typeof window !== "undefined" && typeof localStorage !== "undefined") {

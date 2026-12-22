@@ -67,9 +67,11 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
     const refreshToken = useAuthStore.getState().refreshToken ?? localStorage.getItem("refresh_token");
     if (!refreshToken) return null;
 
-    const { data } = await axios.post<{ data?: SsoTokenResponse }>(`${API_BASE_URL}/api/v1/auth/refresh`, {
-      refreshToken,
-    });
+    const { data } = await axios.post<{ data?: SsoTokenResponse }>(
+      `${API_BASE_URL}/api/v1/auth/refresh`,
+      { refreshToken },
+      { timeout: 10000 }
+    );
     const tokens = data.data;
     if (!tokens?.access_token) return null;
 
@@ -84,8 +86,9 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
 
 function redirectOnAuthFailure() {
   if (typeof window === "undefined") return;
-  const pathname = window.location.pathname;
-  if (pathname.includes("/admin")) {
+  const { pathname, port, hostname } = window.location;
+  const isAdminApp = pathname.includes("/admin") || port === "3001" || hostname.startsWith("admin.");
+  if (isAdminApp) {
     window.location.href = buildSsoLoginUrl();
     return;
   }
@@ -97,7 +100,8 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const originalRequest = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+    const isAuthLifecycleEndpoint = originalRequest?.url?.includes("/api/v1/auth/") ?? false;
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthLifecycleEndpoint) {
       originalRequest._retry = true;
       try {
         const newToken = await refreshAccessTokenSingleFlight();
@@ -133,11 +137,11 @@ export function buildSsoLoginUrl(callbackPath = "/auth/callback"): string {
 
 // Auth API
 export const authApi = {
-  register: (data: unknown) => apiClient.post("/api/v1/auth/signup", data),
+  register: (data: unknown) => publicCatalogClient.post("/api/v1/auth/signup", data),
   getSession: (ticket: string) =>
-    apiClient.get<{ data: SsoTokenResponse }>("/api/v1/auth/session", { params: { ticket } }),
+    publicCatalogClient.get<{ data: SsoTokenResponse }>("/api/v1/auth/session", { params: { ticket } }),
   logout: (refreshToken: string) =>
-    apiClient.post("/api/v1/auth/logout", { refreshToken }),
+    publicCatalogClient.post("/api/v1/auth/logout", { refreshToken }, { headers: optionalAuthHeaders() }),
   getLogoutUrl: (postLogoutRedirectUri?: string, idTokenHint?: string | null) =>
     publicCatalogClient.get<{ data: { url: string } }>("/api/v1/auth/logout-url", {
       params: {
@@ -146,8 +150,10 @@ export const authApi = {
       },
     }),
   refreshToken: (refreshToken: string) =>
-    apiClient.post("/api/v1/auth/refresh", { refreshToken }),
+    publicCatalogClient.post("/api/v1/auth/refresh", { refreshToken }),
   getProfile: () => apiClient.get("/api/v1/users/me"),
+  updateProfile: (id: number, data: { fullName?: string; phone?: string }) =>
+    apiClient.put(`/api/v1/users/${id}`, data),
   getAllUsers: (params?: { page?: number; size?: number }) =>
     apiClient.get("/api/v1/users/all", { params }),
 };

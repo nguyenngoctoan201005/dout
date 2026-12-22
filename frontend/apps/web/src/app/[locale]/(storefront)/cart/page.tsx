@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { ShoppingCart, Trash2, ArrowRight, ShoppingBag, Truck, CheckCircle2 } from "lucide-react";
 import { useCartStore, useAuthStore, toast } from "@ecommerce/lib/store";
@@ -11,13 +11,18 @@ import CartItemRow from "@/components/cart/CartItemRow";
 import OrderSummary from "@/components/cart/OrderSummary";
 import { cartPageStyles as s } from "./cart.styles";
 
+const emptySubscribe = () => () => {};
+
 export default function CartPage() {
   const router = useRouter();
   const t = useTranslations("Cart");
   const common = useTranslations("Common");
   const { items, removeItem, updateQuantity, clearCart, totalPrice, totalItems } = useCartStore();
   const { isAuthenticated } = useAuthStore();
+  const hydrated = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+  if (!hydrated) return null;
 
   const handleCheckout = () => {
     if (!isAuthenticated) {

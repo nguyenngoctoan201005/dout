@@ -2,7 +2,7 @@
 // Conditional/active classes stay inline with `cn()`.
 export const adminLayoutStyles = {
   root: "min-h-screen bg-canvas flex",
-  sidebarBase: "fixed inset-y-0 left-0 z-50 w-64 bg-white text-navy flex flex-col border-r border-slate-200/80 shadow-xs transition-transform md:relative md:translate-x-0",
+  sidebarBase: "fixed inset-y-0 left-0 z-50 w-64 shrink-0 bg-white text-navy flex flex-col border-r border-slate-200/80 shadow-xs transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0",
   sidebarOpen: "translate-x-0",
   sidebarClosed: "-translate-x-full",
 

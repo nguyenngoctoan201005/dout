@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { Check, Heart, ShoppingCart, Star } from "lucide-react";
+import { ShoppingCart, Star } from "lucide-react";
 import { cn, formatPrice, LOW_STOCK_THRESHOLD } from "@ecommerce/lib/utils";
 import type { Product } from "@ecommerce/lib/types";
 import { productStyles as s } from "./product.styles";
@@ -10,7 +10,7 @@ export function ProductImage({ product }: { product: Product }) {
       src={product.imageUrl}
       alt={product.productTitle}
       fill
-      className="object-contain p-4 group-hover:scale-105 transition-transform duration-500"
+      className="object-cover group-hover:scale-105 transition-transform duration-500"
       sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
     />
   ) : (
@@ -22,51 +22,6 @@ export function ProductImage({ product }: { product: Product }) {
 
 export function OutOfStockBadge({ label = "Out of stock" }: { label?: string }) {
   return <span className={s.outOfStockBadge}>{label}</span>;
-}
-
-export function WishlistButton({
-  wishlisted, onClick,
-}: {
-  wishlisted?: boolean;
-  onClick?: (e: React.MouseEvent) => void;
-}) {
-  return (
-    <button onClick={onClick} className={s.wishlistBtn}>
-      <Heart className={cn("h-4 w-4", wishlisted ? "fill-rose-500 text-rose-500" : "text-muted")} />
-    </button>
-  );
-}
-
-export function AddToCartButton({
-  inStock, addedToCart, onClick, labels,
-}: {
-  inStock: boolean;
-  addedToCart?: boolean;
-  onClick?: (e: React.MouseEvent) => void;
-  labels?: { add: string; added: string; outOfStock: string };
-}) {
-  const addText = labels?.add ?? "Add to cart";
-  const addedText = labels?.added ?? "Added";
-  const outText = labels?.outOfStock ?? "Out of stock";
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!inStock}
-      className={cn(
-        "w-full flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold text-white shadow-lg transition-all cursor-pointer",
-        addedToCart
-          ? "bg-emerald-600 shadow-emerald-600/25"
-          : inStock
-          ? "bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 shadow-sky-500/30"
-          : "bg-slate-400 cursor-not-allowed"
-      )}
-    >
-      {addedToCart ? <Check className="h-3.5 w-3.5" /> : <ShoppingCart className="h-3.5 w-3.5" />}
-      <span>{addedToCart ? addedText : inStock ? addText : outText}</span>
-    </button>
-  );
 }
 
 export function ProductStars({ rating = 0, count = 0 }: { rating?: number; count?: number }) {

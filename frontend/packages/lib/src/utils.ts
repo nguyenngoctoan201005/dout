@@ -89,11 +89,19 @@ export function hasAdminRole(token: string | null | undefined, user?: UserRespon
 }
 
 export function isSafeInternalPath(path: string | null | undefined, allowedPrefixes?: string[]): boolean {
-  if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /[\r\n\0]/.test(path)) {
+    return false;
+  }
+  let normalizedPath: string;
+  try {
+    const parsed = new URL(path, "http://localhost");
+    if (parsed.origin !== "http://localhost") return false;
+    normalizedPath = parsed.pathname;
+  } catch {
     return false;
   }
   if (allowedPrefixes && allowedPrefixes.length > 0) {
-    return allowedPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+    return allowedPrefixes.some((prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`));
   }
   return true;
 }

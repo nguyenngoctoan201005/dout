@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { authApi, buildSsoLoginUrl, cartApi } from "@ecommerce/lib/api";
 import { useAuthStore, useCartStore } from "@ecommerce/lib/store";
 import { isSafeInternalPath } from "@ecommerce/lib/utils";
@@ -79,6 +79,7 @@ export function useSsoCallback() {
 export function useLogout() {
   const { logout, idToken } = useAuthStore();
   const { clearCart } = useCartStore();
+  const queryClient = useQueryClient();
   const router = useRouter();
 
   return useMutation({
@@ -104,7 +105,8 @@ export function useLogout() {
     onSettled: (logoutUrl) => {
       logout();
       clearCart();
-      if (logoutUrl && typeof window !== "undefined") {
+      queryClient.clear();
+      if (logoutUrl && /^https?:\/\//i.test(logoutUrl) && typeof window !== "undefined") {
         window.location.href = logoutUrl;
       } else {
         router.push("/");

@@ -269,6 +269,7 @@ export interface AuthState {
   idToken?: string | null;
   isAuthenticated: boolean;
   setAuth: (user: UserResponse, token: string, refreshToken: string, idToken?: string | null) => void;
+  updateUser: (patch: Partial<UserResponse>) => void;
   updateTokens: (token: string, refreshToken?: string | null, idToken?: string | null) => void;
   logout: () => void;
 }

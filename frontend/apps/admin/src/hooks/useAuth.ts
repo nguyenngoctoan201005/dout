@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
 import { authApi, buildSsoLoginUrl } from "@ecommerce/lib/api";
 import { useAuthStore } from "@ecommerce/lib/store";
@@ -73,6 +73,7 @@ export function useSsoCallback() {
 
 export function useLogout() {
   const { logout, idToken } = useAuthStore();
+  const queryClient = useQueryClient();
   const locale = useLocale();
 
   return useMutation({
@@ -95,8 +96,10 @@ export function useLogout() {
     },
     onSettled: (redirectUrl) => {
       logout();
+      queryClient.clear();
       if (typeof window !== "undefined") {
-        window.location.href = redirectUrl || getStorefrontUrl(locale);
+        const safeUrl = redirectUrl && /^https?:\/\//i.test(redirectUrl) ? redirectUrl : getStorefrontUrl(locale);
+        window.location.href = safeUrl;
       }
     },
   });
