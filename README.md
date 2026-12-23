@@ -187,6 +187,11 @@ docker compose down -v
   ```powershell
   python scripts/rag-eval.py
   ```
+- **Cập nhật nóng từng service (tự test → build → thay container chờ Healthy → xác minh Prometheus)**:
+  ```powershell
+  .\scripts\update-service.ps1 -Service warranty-service
+  ```
+- **Tài liệu kịch bản Kiểm thử, Giám sát & Cập nhật hệ thống đầy đủ**: xem [docs/TEST_AND_UPDATE_SCENARIOS.md](docs/TEST_AND_UPDATE_SCENARIOS.md).
 
 ---
 
