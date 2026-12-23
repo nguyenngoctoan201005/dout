@@ -46,22 +46,22 @@ flowchart LR
 | Thành phần | Cổng | Database & Role riêng | Trách nhiệm chính |
 | --- | --- | --- | --- |
 | `auth-service` | `8088` *(nội bộ)* | `authservice` (`duot_auth`) | SSO Authorization Code + PKCE S256, chống Login-CSRF, quản lý User/Role đồng bộ Keycloak, chống IDOR. |
-| `product-service` | `8086` *(nội bộ)* | `productservice` (`duot_product`) | Danh mục, 100 mẫu laptop (mô tả, giá gốc, 14 thông số), lọc facets/suggest, đánh giá sao & bình luận. |
+| `product-service` | `8086` *(nội bộ)* | `productservice` (`duot_product`) | Danh mục, 100 mẫu laptop (16 ảnh studio sạch, gallery 4 ảnh/máy `product_images`, tùy chọn màu sắc `colorsJson`, mô tả, 14 thông số), lọc facets/suggest, đánh giá sao & bình luận. |
 | `inventory-service` | `8085` *(nội bộ)* | `inventoryservice` (`duot_inventory`) | Nguồn tồn kho chính thức, giữ/hoàn chỗ theo `reservation_id` (idempotent), đồng bộ read-model về `product-service` (CQRS). |
 | `promotion-service` | `8087` *(nội bộ)* | `promotionservice` (`duot_promotion`) | Quản lý mã giảm giá (`DUOT10`, `FREESHIP`), kiểm tra điều kiện, trừ/hoàn lượt dùng nguyên tử. |
 | `payment-service` | `8089` *(nội bộ)* | `paymentservice` (`duot_payment`) | Sổ giao dịch (`payment_transactions`), thanh toán COD / VNPay / MoMo, webhook ký HMAC-SHA256, sandbox pay & hoàn tiền. |
-| `order-service` | `8084` *(nội bộ)* | `orderservice` (`duot_order`) | Giỏ hàng server-side & điều phối checkout/vòng đời đơn hàng (`Resilience4j` CircuitBreaker/Retry + tự phục hồi đơn lỗi `FOR UPDATE SKIP LOCKED`). |
+| `order-service` | `8084` *(nội bộ)* | `orderservice` (`duot_order`) | Giỏ hàng server-side & điều phối checkout/vòng đời đơn hàng (đồng bộ màu sắc sản phẩm tới giỏ hàng, đơn hàng & email; `Resilience4j` CircuitBreaker/Retry + tự phục hồi đơn lỗi `FOR UPDATE SKIP LOCKED`). |
 | `warranty-service` | `8090` *(nội bộ)* | `warrantyservice` (`duot_warranty`) | Bảo hành điện tử 12 tháng theo số serial, xác minh đơn hoàn tất qua S2S API sang `order-service`. |
 | `notification-service` | `8091` *(nội bộ)* | `notificationservice` (`duot_notification`) | Lưu lịch sử thông báo và gửi email HTML tự động qua SMTP. |
-| `ai-service` | `8092` *(nội bộ)* | `aiservice` (`duot_ai` + `pgvector`) | Spring AI 1.0.0 Agentic RAG: nhúng bằng Ollama `bge-m3:latest` (1024 chiều), tư vấn streaming SSE + Tool Calling (tra cứu đơn cá nhân & kiểm tra voucher), AI so sánh laptop, AI chấm điểm phù hợp sản phẩm và sinh mô tả cho Admin qua OpenRouter. |
+| `ai-service` | `8092` *(nội bộ)* | `aiservice` (`duot_ai` + `pgvector`) | Spring AI 1.0.0 Agentic RAG: Hybrid Search RRF (`pgvector` `bge-m3:latest` + Lexical/Spec) với Metadata Pre-filtering, Multi-turn Query Rewrite, Prompt Injection Guardrail, SSE Streaming + RAG Trace UI + Tool Calling (đơn hàng & voucher), AI so sánh laptop, AI chấm điểm phù hợp và sinh mô tả cho Admin qua OpenRouter. |
 | `frontend` | `3000`, `3001` | — | Storefront (`:3000`) và Admin Portal (`:3001`), giao diện sáng **Arctic Sky**, song ngữ Việt/Anh (`next-intl`). |
 | `apisix` | `9081`, `9091` | — | API Gateway: định tuyến 9 service, rate limit, CORS, security headers, `X-Request-Id`, Prometheus metrics. |
 | `keycloak` | `8080` | `keycloak` (`duot_identity`) | Identity Provider (OIDC/OAuth2, JWT JWKS, RBAC, brute-force protection). |
 | `mailpit` | `8025` | — | Hộp thư SMTP local giúp xem trực tiếp toàn bộ email HTML hệ thống gửi ra. |
 | `kafka` | `9092` *(nội bộ)* | — | Apache Kafka 3.9 (KRaft): hàng đợi sự kiện cho `notification.events`, `inventory.stock.changed`, `product.catalog.changed` kèm Retry + DLT. |
 | `kafka-ui` | `8082` | — | Giao diện web giám sát trực tiếp các topic, message và consumer group của Kafka *(profile `tools`, bật bằng `docker compose --profile tools up -d kafka-ui`)*. |
-| `prometheus` | `9090` | — | Thu thập metrics từ 9 Spring Boot microservices (Micrometer `/actuator/prometheus`) và APISIX Gateway, đánh giá 6 alert rules *(profile `monitoring`)*. |
-| `grafana` | `3002` | — | Bảng điều khiển giám sát trực quan tích hợp sẵn dashboard `DuoT Store Overview` (RPS, 5xx, P95 latency, JVM heap, HikariCP) *(profile `monitoring`)*. |
+| `prometheus` | `9090` | — | Thu thập metrics từ 9 Spring Boot microservices (Micrometer `/actuator/prometheus`) và APISIX Gateway (**11 targets**), đánh giá **7 alert rules** *(gồm `AiRagFallbackModeActive`, profile `monitoring`)*. |
+| `grafana` | `3002` | — | Bảng điều khiển giám sát trực quan tích hợp sẵn dashboard `DuoT Store Overview` (**17 panel**: RPS, 5xx, P95 latency, JVM heap, HikariCP và hàng **AI & RAG Telemetry**) *(profile `monitoring`)*. |
 | `alertmanager` | `9093` | — | Gom nhóm và định tuyến cảnh báo từ Prometheus gửi email tự động sang Mailpit (`:8025`) *(profile `monitoring`)*. |
 | `postgres` | `5432` | 10 database tách biệt | `pgvector/pgvector:pg16` — tự động tạo DB, phân quyền và bật extension `vector` qua `db-provision` + Liquibase migrations. |
 
@@ -81,9 +81,9 @@ Thư viện dùng chung nội bộ: `common-lib` gồm 5 module (`common-core`, 
 
 ### Cửa hàng khách hàng (Storefront — `:3000`)
 - **Trang chủ & danh mục chuyên biệt cho laptop**: Tìm kiếm gợi ý trực tiếp (Live Autocomplete), chọn nhanh theo nhu cầu (*Học tập*, *Văn phòng*, *Gaming*), lọc đa tiêu chí kèm **Active Filter Pills** xóa nhanh từng bộ lọc.
-- **Trợ lý AI tư vấn Laptop (Agentic RAG + Streaming SSE — góc dưới phải)**: Hỏi bằng tiếng Việt tự nhiên → chữ stream trực tiếp từng từ, truy xuất `pgvector` (`bge-m3:latest`) + thẻ laptop tương tác (*Xem máy* / *Thêm giỏ*), tự động tra cứu **đơn hàng cá nhân** (`order-service`) và tính **mã voucher** (`promotion-service`) qua Spring AI Tool Calling.
+- **Trợ lý AI tư vấn Laptop (Agentic RAG + Streaming SSE — góc dưới phải)**: Hỏi bằng tiếng Việt tự nhiên → chữ stream trực tiếp từng từ, truy xuất **Hybrid RRF (`pgvector` `bge-m3:latest` + Lexical)** kèm **Metadata Pre-filtering**, nhớ ngữ cảnh nhiều lượt (**Query Rewrite**), chống Prompt Injection (**Guardrail**), trả thẻ laptop tương tác (*Xem máy* / *Thêm giỏ*), tự động tra cứu **đơn hàng cá nhân** & **mã voucher** qua Tool Calling và bảng **RAG Trace & Nguồn** minh bạch.
 - **So sánh cấu hình trực tiếp + AI Phân tích**: Thanh so sánh nổi cố định chọn tối đa **3 laptop** kèm nút **AI Phân tích & Khuyên chọn** đối chiếu điểm mạnh/yếu và đưa ra khuyến nghị chọn máy.
-- **Trang chi tiết sản phẩm đầy đủ + AI Đánh giá nhanh**: Bài mô tả, danh sách điểm nổi bật, bảng **14 thông số kỹ thuật**, khối **AI Đánh giá nhanh & Độ phù hợp** (3 thang điểm *Học tập–Văn phòng / Lập trình–Đồ họa / Gaming* + tóm tắt ưu/nhược điểm từ review), đánh giá sao và gợi ý laptop cùng danh mục.
+- **Trang chi tiết sản phẩm đầy đủ (Gallery 4 ảnh, Chọn màu & AI Đánh giá nhanh)**: Thư viện 4 ảnh chuyển qua lại (mũi tên + thumbnail), chọn **màu sắc sản phẩm** tự đồng bộ ảnh hiển thị & truyền xuyên suốt tới giỏ hàng/đơn hàng/email, khung mô tả chi tiết có thanh cuộn bằng chiều cao bảng **14 thông số kỹ thuật**, khối **AI Đánh giá nhanh & Độ phù hợp** (3 thang điểm *Học tập–Văn phòng / Lập trình–Đồ họa / Gaming* + tóm tắt ưu/nhược điểm từ review), đánh giá sao và gợi ý laptop cùng danh mục.
 - **Giỏ hàng & thanh toán linh hoạt**:
   - Giỏ hàng đồng bộ server-side, thanh tiến độ **Freeship động** (miễn phí từ 15 triệu), thông báo Toast toàn cục và Modal xác nhận thao tác quan trọng.
   - Áp dụng mã giảm giá (`DUOT10` giảm 10% tối đa 1 triệu; `FREESHIP` giảm 30.000đ).
@@ -93,8 +93,8 @@ Thư viện dùng chung nội bộ: `common-lib` gồm 5 module (`common-core`, 
 ### Trang quản trị (Admin Portal — `:3001/admin/dashboard`)
 - Bảo vệ bởi `AdminAuthGuard` kiểm tra vai trò `ADMIN` & hạn JWT thực tế.
 - **Dashboard Analytics**: **4 biểu đồ tương tác** (Doanh thu 7/14 ngày, Donut phân bổ trạng thái đơn, Cột tồn kho theo hãng, Tỷ trọng phương thức thanh toán), Cảnh báo sắp hết hàng (≤ 5 máy) và bảng **AI & RAG Knowledge Base** đồng bộ lại `pgvector` 1-click.
-- **Quản lý Sản phẩm & Danh mục**: Thêm/sửa/xóa laptop kèm nút **AI Tạo mô tả** tự động theo cấu hình, đồng bộ tồn kho (`inventory-service`) và tự động cập nhật vector AI (`ai-service`).
-- **Quản lý Đơn hàng & Thanh toán (`/admin/orders`, `/admin/payments`)**: Duyệt vòng đời đơn, nhập mã vận đơn, theo dõi sổ giao dịch COD / VNPay / MoMo.
+- **Quản lý Sản phẩm & Danh mục**: Thêm/sửa/xóa laptop kèm nút **AI Tạo mô tả** tự động theo cấu hình, **bộ chọn màu sắc** (color picker + 5 màu gợi ý + ảnh riêng theo màu) và **thư viện ảnh phụ**, đồng bộ tồn kho (`inventory-service`) và tự động cập nhật vector AI (`ai-service`).
+- **Quản lý Đơn hàng & Thanh toán (`/admin/orders`, `/admin/payments`)**: Xem rõ màu sắc từng sản phẩm trong đơn, duyệt vòng đời đơn, nhập mã vận đơn, theo dõi sổ giao dịch COD / VNPay / MoMo.
 - **Quản lý Voucher, Bảo hành & Thông báo (`/admin/vouchers`, `/admin/warranties`, `/admin/notifications`)**: Quản trị mã giảm giá, xử lý bảo hành và xem lịch sử email kèm link mở trực tiếp Mailpit.
 
 ---
@@ -171,7 +171,7 @@ docker compose down -v
 
 ## 6. Kiểm thử (Testing)
 
-- **Backend unit test (16 module Maven, 88 unit test + JaCoCo coverage)**:
+- **Backend unit test (16 module Maven, 95 unit test + JaCoCo coverage)**:
   ```powershell
   docker run --rm --mount "type=bind,source=$((Get-Location).Path),target=/workspace" --mount type=volume,source=duot-store-maven-cache,target=/root/.m2 -w /workspace maven:3.9-eclipse-temurin-21 mvn -B -ntp verify
   ```
