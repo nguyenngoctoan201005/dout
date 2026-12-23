@@ -134,3 +134,38 @@ databaseChangeLog:
               ALTER TABLE laptop_warranties ADD COLUMN IF NOT EXISTS serial_number varchar(100);
               ALTER TABLE laptop_warranties ADD COLUMN IF NOT EXISTS warranty_months integer NOT NULL DEFAULT 12;
               ALTER TABLE laptop_warranties ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+  - changeSet:
+      id: duot-store-order-and-cart-color
+      author: duot-store
+      comment: Add selected color column to user_cart_items and backfill color attribute on existing order lines.
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE user_cart_items ADD COLUMN IF NOT EXISTS color varchar(64);
+
+              UPDATE laptop_orders o
+              SET lines = (
+                SELECT COALESCE(
+                  jsonb_agg(
+                    CASE
+                      WHEN coalesce(elem ->> 'color', '') <> '' THEN elem
+                      ELSE elem || jsonb_build_object(
+                        'color',
+                        CASE
+                          WHEN lower(coalesce(elem ->> 'productTitle', '')) LIKE '%macbook pro%' THEN 'Đen Không Gian'
+                          WHEN lower(coalesce(elem ->> 'productTitle', '')) LIKE '%macbook%' THEN 'Bạc Ánh Kim'
+                          WHEN lower(coalesce(elem ->> 'productTitle', '')) ~ '(gaming|rog|tuf|nitro|loq|legion|victus|omen|katana|cyborg|predator|g15)' THEN 'Đen Graphite'
+                          WHEN lower(coalesce(elem ->> 'productTitle', '')) ~ '(thinkpad|zenbook|latitude|xps|elitebook|probook|envy|expertbook|yoga|văn phòng)' THEN 'Xám Titan'
+                          ELSE 'Bạc Băng'
+                        END
+                      )
+                    END
+                  ),
+                  '[]'::jsonb
+                )::text
+                FROM jsonb_array_elements(o.lines::jsonb) AS elem
+              )
+              WHERE o.lines IS NOT NULL
+                AND o.lines <> '[]'
+                AND jsonb_typeof(o.lines::jsonb) = 'array';

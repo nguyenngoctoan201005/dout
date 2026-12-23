@@ -1,13 +1,13 @@
 // Co-located Tailwind class tokens for the product detail route.
 export const productDetailStyles = {
   page: "max-w-7xl mx-auto px-4 py-10",
-  loadingGrid: "grid grid-cols-1 md:grid-cols-2 gap-10 animate-pulse",
+  loadingGrid: "grid grid-cols-1 lg:grid-cols-2 gap-8 animate-pulse",
   loadingImage: "aspect-[4/3] bg-slate-200/80 rounded-3xl",
   loadingInfo: "space-y-4",
   errorPage: "max-w-7xl mx-auto px-4 py-16 text-center",
   errorText: "text-lg font-semibold text-slate-700",
 
-  layout: "grid grid-cols-1 md:grid-cols-2 gap-10 items-start",
+  layout: "grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch",
   descBox: "mt-10 bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-8 shadow-xs",
   descTitle: "text-lg font-extrabold tracking-tight text-navy mb-4",
   descText: "text-slate-600 leading-relaxed",
@@ -33,7 +33,7 @@ export const productDetailStyles = {
   priceNote: "text-xs font-medium text-slate-600",
   qtyRow: "flex items-center gap-3 mb-5",
   qtyLabel: "text-sm font-semibold text-slate-700",
-  actionRow: "flex gap-3 mb-6",
+  actionRow: "flex gap-3",
   iconBtn: "p-3 border border-slate-300 bg-white rounded-xl hover:border-primary-400 hover:bg-primary-50/40 transition-colors",
   perks: "space-y-2.5 border-t border-slate-200/80 pt-5",
   perkItem: "flex items-center gap-3 text-sm text-slate-600",

@@ -69,10 +69,18 @@ export interface Category {
   products?: Product[];
 }
 
+export interface ProductColorOption {
+  name: string;
+  hex: string;
+  imageUrl?: string;
+}
+
 export interface Product {
   productId: number;
   productTitle: string;
   imageUrl?: string;
+  galleryImages?: string[];
+  colorsJson?: string | null;
   sku?: string;
   priceUnit: number;
   originalPrice?: number | null;
@@ -145,6 +153,7 @@ export interface VoucherValidation {
 export interface ServerCartItem {
   productId: number;
   quantity: number;
+  color?: string | null;
   updatedAt: string;
 }
 
@@ -181,7 +190,7 @@ export interface Order {
   fullName: string;
   phone: string;
   address: string;
-  items: { productId: number; productTitle: string; quantity: number; unitPrice: number }[];
+  items: { productId: number; productTitle: string; quantity: number; unitPrice: number; color?: string | null }[];
   paymentMethod?: "COD" | "VNPAY" | "MOMO";
   paymentStatus?: string;
   voucherCode?: string | null;
@@ -249,11 +258,12 @@ export interface Notification {
 export interface CartItem {
   product: Product;
   quantity: number;
+  selectedColor?: string;
 }
 
 export interface CartState {
   items: CartItem[];
-  addItem: (product: Product, quantity?: number) => void;
+  addItem: (product: Product, quantity?: number, selectedColor?: string) => void;
   removeItem: (productId: number) => void;
   updateQuantity: (productId: number, quantity: number) => void;
   clearCart: () => void;

@@ -4,8 +4,10 @@ import com.ecommerce.productservice.dto.CategoryDto;
 import com.ecommerce.productservice.dto.ProductDto;
 import com.ecommerce.productservice.entity.Category;
 import com.ecommerce.productservice.entity.Product;
+import com.ecommerce.productservice.entity.ProductImage;
 import com.ecommerce.productservice.exception.wrapper.ProductNotFoundException;
 import com.ecommerce.productservice.repository.CategoryRepository;
+import com.ecommerce.productservice.repository.ProductImageRepository;
 import com.ecommerce.productservice.repository.ProductRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,5 +106,34 @@ class ProductServiceImplTest {
 
         assertThatThrownBy(() -> service.findById(5))
                 .isInstanceOf(ProductNotFoundException.class);
+    }
+
+    @Test
+    void findByIdMergesGalleryImagesAndColorsJson() {
+        ProductImageRepository imageRepo = mock(ProductImageRepository.class);
+        ProductServiceImpl withImages = new ProductServiceImpl(productRepository, categoryRepository, imageRepo);
+        Product product = Product.builder()
+                .productId(10)
+                .productTitle("Apple MacBook Air M3")
+                .imageUrl("/products/macbook-air.webp")
+                .colorsJson("[{\"name\":\"Bạc\",\"hex\":\"#D1D5DB\",\"imageUrl\":\"/products/macbook-air.webp\"}]")
+                .quantity(5)
+                .active(true)
+                .build();
+        when(productRepository.findWithCategoryByProductId(10)).thenReturn(Optional.of(product));
+        when(imageRepo.findByProductIdInOrderByProductIdAscSortOrderAscIdAsc(List.of(10))).thenReturn(List.of(
+                ProductImage.builder().id(1).productId(10).imageUrl("/products/macbook-air.webp").sortOrder(0).build(),
+                ProductImage.builder().id(2).productId(10).imageUrl("/products/macbook-pro.webp").sortOrder(1).build(),
+                ProductImage.builder().id(3).productId(10).imageUrl("/products/asus-zenbook.webp").sortOrder(2).build()
+        ));
+
+        ProductDto dto = withImages.findById(10);
+
+        assertThat(dto.getGalleryImages()).containsExactly(
+                "/products/macbook-air.webp",
+                "/products/macbook-pro.webp",
+                "/products/asus-zenbook.webp"
+        );
+        assertThat(dto.getColorsJson()).contains("Bạc");
     }
 }

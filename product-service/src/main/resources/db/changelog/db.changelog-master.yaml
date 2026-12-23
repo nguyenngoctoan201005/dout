@@ -317,3 +317,7 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/002-seed-100-laptops.yaml
+  - include:
+      file: db/changelog/003-update-product-series-images.yaml
+  - include:
+      file: db/changelog/004-product-gallery-and-colors.yaml

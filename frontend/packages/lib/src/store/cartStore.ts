@@ -12,7 +12,7 @@ export const useCartStore = create<CartState>()(
     (set, get) => ({
       items: [],
 
-      addItem: (product: Product, quantity = 1) => {
+      addItem: (product: Product, quantity = 1, selectedColor?: string) => {
         if (product.quantity <= 0 || quantity <= 0) return;
         set((state) => {
           const existing = state.items.find(
@@ -23,13 +23,16 @@ export const useCartStore = create<CartState>()(
             return {
               items: state.items.map((item) =>
                 item.product.productId === product.productId
-                  ? { product, quantity: nextQty }
+                  ? { product, quantity: nextQty, selectedColor: selectedColor ?? item.selectedColor }
                   : item
               ),
             };
           }
           return {
-            items: [...state.items, { product, quantity: clampToStock(quantity, product.quantity) }],
+            items: [
+              ...state.items,
+              { product, quantity: clampToStock(quantity, product.quantity), selectedColor },
+            ],
           };
         });
       },

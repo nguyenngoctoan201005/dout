@@ -1,5 +1,6 @@
 package com.ecommerce.orderservice.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -90,7 +91,13 @@ public class CheckoutService {
         this.stockRetry = retryRegistry.retry("stockService");
     }
 
-    public record Item(@NotNull @Positive Integer productId, @NotNull @Positive Integer quantity) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Item(@NotNull @Positive Integer productId, @NotNull @Positive Integer quantity,
+                       @Size(max = 64) String color) {
+        public Item(Integer productId, Integer quantity) {
+            this(productId, quantity, null);
+        }
+    }
 
     public record Request(@NotBlank @Size(max = 100) String fullName,
                           @NotBlank @Size(max = 30) String phone,
@@ -108,7 +115,12 @@ public class CheckoutService {
         }
     }
 
-    public record Line(int productId, int quantity, String productTitle, BigDecimal unitPrice) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Line(int productId, int quantity, String productTitle, BigDecimal unitPrice, String color) {
+        public Line(int productId, int quantity, String productTitle, BigDecimal unitPrice) {
+            this(productId, quantity, productTitle, unitPrice, null);
+        }
+    }
 
     public record Order(int orderId, OffsetDateTime orderDate, String orderDesc, BigDecimal orderFee,
                         String status, String fullName, String phone, String address, List<Line> items,
@@ -191,8 +203,14 @@ public class CheckoutService {
 
     private Order completeReservation(Pending pending) {
         ReserveOutcome outcome;
+        Map<Integer, String> selectedColors = new HashMap<>();
         try {
             Request request = json.readValue(pending.request(), Request.class);
+            for (Item item : request.items()) {
+                if (item.productId() != null && StringUtils.hasText(item.color())) {
+                    selectedColors.put(item.productId(), item.color().trim());
+                }
+            }
             outcome = reserve(pending.reservation(), request.items());
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("Could not restore the checkout request", error);
@@ -211,7 +229,13 @@ public class CheckoutService {
             });
         }
 
-        List<Line> lines = ((ReserveOutcome.Reserved) outcome).lines();
+        List<Line> reservedLines = ((ReserveOutcome.Reserved) outcome).lines();
+        List<Line> lines = reservedLines.stream()
+                .map(line -> {
+                    String color = selectedColors.getOrDefault(line.productId(), line.color());
+                    return new Line(line.productId(), line.quantity(), line.productTitle(), line.unitPrice(), color);
+                })
+                .toList();
         BigDecimal subtotal = lines.stream()
                 .map(line -> line.unitPrice().multiply(BigDecimal.valueOf(line.quantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -261,10 +285,16 @@ public class CheckoutService {
 
         if (result != null && result.transitioned()) {
             createPaymentIntent(pending.id(), pending.owner(), pending.paymentMethod(), total);
+            String itemsSummary = lines.stream()
+                    .map(l -> l.productTitle()
+                            + (StringUtils.hasText(l.color()) ? " (Màu: " + l.color() + ")" : "")
+                            + " ×" + l.quantity())
+                    .collect(java.util.stream.Collectors.joining(", "));
             notifyCustomer(pending.owner(),
                     "Xác nhận đơn hàng #" + pending.id(),
-                    "Đơn hàng #" + pending.id() + " (" + pending.paymentMethod() + ") tổng tiền " + total.toPlainString()
-                            + " VND đã được tạo với trạng thái " + targetStatus + ".",
+                    "Đơn hàng #" + pending.id() + " (" + pending.paymentMethod() + ") gồm: " + itemsSummary
+                            + ". Tổng tiền: " + total.toPlainString()
+                            + " VND, trạng thái: " + targetStatus + ".",
                     "ORDER_PLACED");
         }
         return result == null ? find(pending.id()) : result.order();

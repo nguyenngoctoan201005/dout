@@ -168,7 +168,11 @@ function CheckoutFlow({
         note: shipping.note.trim(),
         paymentMethod,
         voucherCode: appliedVoucher?.code ?? null,
-        items: items.map(({ product, quantity }) => ({ productId: product.productId, quantity })),
+        items: items.map(({ product, quantity, selectedColor }) => ({
+          productId: product.productId,
+          quantity,
+          color: selectedColor ?? null,
+        })),
       };
       const payload = JSON.stringify(data);
       if (attempt.current?.payload !== payload) {

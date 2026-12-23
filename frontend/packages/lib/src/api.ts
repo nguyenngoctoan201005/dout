@@ -187,9 +187,9 @@ export const reviewApi = {
 // Server Cart API
 export const cartApi = {
   list: () => apiClient.get<ServerCartItem[]>("/api/cart"),
-  upsert: (productId: number, quantity: number) =>
-    apiClient.put<ServerCartItem[]>("/api/cart/items", { productId, quantity }),
-  merge: (items: Array<{ productId: number; quantity: number }>) =>
+  upsert: (productId: number, quantity: number, color?: string | null) =>
+    apiClient.put<ServerCartItem[]>("/api/cart/items", { productId, quantity, ...(color ? { color } : {}) }),
+  merge: (items: Array<{ productId: number; quantity: number; color?: string | null }>) =>
     apiClient.post<ServerCartItem[]>("/api/cart/merge", { items }),
   remove: (productId: number) => apiClient.delete(`/api/cart/items/${productId}`),
   clear: () => apiClient.delete("/api/cart"),

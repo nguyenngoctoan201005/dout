@@ -215,9 +215,16 @@ export default function AdminOrdersPage() {
                 key={item.productId}
                 className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1 text-xs ring-1 ring-slate-200/70"
               >
-                <span className="truncate font-medium text-slate-800" title={item.productTitle}>
-                  {item.productTitle}
-                </span>
+                <div className="min-w-0 flex items-center gap-1.5">
+                  <span className="truncate font-medium text-slate-800" title={item.productTitle}>
+                    {item.productTitle}
+                  </span>
+                  {item.color && (
+                    <span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                      {item.color}
+                    </span>
+                  )}
+                </div>
                 <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-bold text-primary-700">
                   ×{item.quantity}
                 </span>
@@ -413,7 +420,14 @@ export default function AdminOrdersPage() {
                   {activeOrder.items.map((item) => (
                     <div key={item.productId} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                       <div className="min-w-0">
-                        <p className="font-semibold text-navy">{item.productTitle}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-navy">{item.productTitle}</p>
+                          {item.color && (
+                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {t("color", { color: item.color })}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500">
                           {formatPrice(Number(item.unitPrice ?? 0))} × {item.quantity}
                         </p>

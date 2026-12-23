@@ -9,6 +9,7 @@ import jakarta.validation.constraints.*;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.List;
 
 @NoArgsConstructor
 @AllArgsConstructor
@@ -35,6 +36,8 @@ public class ProductDto implements Serializable {
     @Positive @Max(60)
     private Integer warrantyMonths;
     private String specsJson;
+    private String colorsJson;
+    private List<String> galleryImages;
     @Size(max = 5000)
     private String description;
     @NotNull @PositiveOrZero

@@ -29,11 +29,11 @@ export default function OrderSummary({
 
       {items.length > 0 && (
         <div className={s.miniList}>
-          {items.map(({ product, quantity }) => (
+          {items.map(({ product, quantity, selectedColor }) => (
             <div key={product.productId} className={s.miniRow}>
               <div className={s.miniThumb}>
                 {product.imageUrl ? (
-                  <Image src={product.imageUrl} alt={product.productTitle} fill className="object-cover" />
+                  <Image src={product.imageUrl} alt={product.productTitle} fill className="object-contain p-0.5" />
                 ) : (
                   <div className={s.miniThumbPlaceholder}>
                     <ShoppingBag className="h-6 w-6 text-gray-300" />
@@ -45,6 +45,11 @@ export default function OrderSummary({
               </div>
               <div className={s.miniInfo}>
                 <p className={s.miniName}>{product.productTitle}</p>
+                {selectedColor && (
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {t("color", { color: selectedColor })}
+                  </p>
+                )}
                 <p className={s.miniPrice}>{formatPrice(product.priceUnit * quantity)}</p>
               </div>
             </div>

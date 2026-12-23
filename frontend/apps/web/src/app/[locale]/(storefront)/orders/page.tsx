@@ -205,8 +205,15 @@ function OrderCard({ order, claims }: { order: Order; claims: WarrantyClaim[] | 
       <ul className="divide-y divide-gray-100">
         {order.items.map((item) => (
           <li key={item.productId} className="py-2">
-            <div className="flex flex-wrap justify-between gap-2">
-              <span>{item.productTitle} × {item.quantity}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-navy">{item.productTitle} × {item.quantity}</span>
+                {item.color && (
+                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {t("color", { color: item.color })}
+                  </span>
+                )}
+              </div>
               <span className="text-sm text-muted">{formatPrice(item.unitPrice)} × {item.quantity}</span>
             </div>
             {order.status === "COMPLETED" && claims && (

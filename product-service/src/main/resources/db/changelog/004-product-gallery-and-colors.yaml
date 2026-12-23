@@ -1,0 +1,97 @@
+databaseChangeLog:
+  - changeSet:
+      id: duot-store-product-gallery-and-colors
+      author: duot-store
+      comment: Add colors_json attribute to products and seed multi-image gallery + color variants for all 100 laptops.
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE products ADD COLUMN IF NOT EXISTS colors_json text;
+
+              -- 1) Apple MacBook Air / Pro (3 realistic anodized finishes)
+              UPDATE products
+              SET colors_json = CASE
+                WHEN image_url = '/products/macbook-pro.webp' THEN
+                  '[{"name":"Đen Không Gian","hex":"#1E293B","imageUrl":"/products/macbook-pro.webp"},{"name":"Bạc Ánh Kim","hex":"#CBD5E1","imageUrl":"/products/macbook-air.webp"},{"name":"Xanh Đêm Midnight","hex":"#1E3A5F","imageUrl":"/products/asus-zenbook.webp"}]'
+                ELSE
+                  '[{"name":"Bạc Ánh Kim","hex":"#CBD5E1","imageUrl":"/products/macbook-air.webp"},{"name":"Đen Không Gian","hex":"#1E293B","imageUrl":"/products/macbook-pro.webp"},{"name":"Xanh Đêm Midnight","hex":"#1E3A5F","imageUrl":"/products/asus-zenbook.webp"}]'
+              END
+              WHERE brand = 'Apple' AND colors_json IS NULL;
+
+              -- 2) Dedicated GPU / Gaming laptops (3 gaming chassis finishes)
+              UPDATE products
+              SET colors_json =
+                '[{"name":"Đen Graphite","hex":"#1E293B","imageUrl":"' || COALESCE(image_url, '/products/asus-rog-strix.webp') || '"},'
+                || '{"name":"Xám Luna Grey","hex":"#64748B","imageUrl":"' || CASE WHEN image_url = '/products/lenovo-loq.webp' THEN '/products/gaming-laptop.jpg' ELSE '/products/lenovo-loq.webp' END || '"},'
+                || '{"name":"Đen Obsidian RGB","hex":"#0F172A","imageUrl":"' || CASE WHEN image_url = '/products/asus-rog-strix.webp' THEN '/products/dell-g15.webp' WHEN image_url = '/products/dell-g15.webp' THEN '/products/asus-rog-strix.webp' ELSE '/products/catalog-gaming.webp' END || '"}]'
+              WHERE gpu_type = 'dedicated' AND brand <> 'Apple' AND colors_json IS NULL;
+
+              -- 3) Business / Ultrabook / Office laptops (3 executive finishes)
+              UPDATE products
+              SET colors_json =
+                '[{"name":"Xám Titan","hex":"#475569","imageUrl":"' || COALESCE(image_url, '/products/office-laptop.jpg') || '"},'
+                || '{"name":"Bạc Thanh Lịch","hex":"#CBD5E1","imageUrl":"' || CASE WHEN image_url = '/products/msi-modern.webp' THEN '/products/catalog-office.png' ELSE '/products/msi-modern.webp' END || '"},'
+                || '{"name":"Xanh Đen Đậm","hex":"#1E3A5F","imageUrl":"' || CASE WHEN image_url = '/products/asus-zenbook.webp' THEN '/products/office-laptop.jpg' ELSE '/products/asus-zenbook.webp' END || '"}]'
+              WHERE colors_json IS NULL
+                AND (
+                  lower(product_title) LIKE '%thinkpad%' OR lower(product_title) LIKE '%zenbook%'
+                  OR lower(product_title) LIKE '%latitude%' OR lower(product_title) LIKE '%xps%'
+                  OR lower(product_title) LIKE '%probook%' OR lower(product_title) LIKE '%elitebook%'
+                  OR lower(product_title) LIKE '%envy%' OR lower(product_title) LIKE '%expertbook%'
+                  OR lower(product_title) LIKE '%yoga%' OR lower(product_title) LIKE '%thinkbook%'
+                  OR lower(product_title) LIKE '%prestige%' OR lower(product_title) LIKE '%văn phòng%'
+                );
+
+              -- 4) Everyday / Student laptops (3 clean modern finishes)
+              UPDATE products
+              SET colors_json =
+                '[{"name":"Bạc Băng","hex":"#E2E8F0","imageUrl":"' || COALESCE(image_url, '/products/asus-vivobook.webp') || '"},'
+                || '{"name":"Xám Bạc","hex":"#94A3B8","imageUrl":"' || CASE WHEN image_url = '/products/acer-aspire.webp' THEN '/products/catalog-study.webp' ELSE '/products/acer-aspire.webp' END || '"},'
+                || '{"name":"Xanh Đen","hex":"#334155","imageUrl":"' || CASE WHEN image_url = '/products/asus-zenbook.webp' THEN '/products/study-laptop.jpg' ELSE '/products/asus-zenbook.webp' END || '"}]'
+              WHERE colors_json IS NULL;
+
+              -- Seed 4 distinct gallery images per product into product_images (ordered: primary + 3 complementary studio views)
+              INSERT INTO product_images (product_id, image_url, sort_order)
+              SELECT p.product_id, p.image_url, 0
+              FROM products p
+              WHERE p.image_url IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM product_images pi WHERE pi.product_id = p.product_id AND pi.image_url = p.image_url);
+
+              -- Secondary gallery image (sort_order = 1)
+              INSERT INTO product_images (product_id, image_url, sort_order)
+              SELECT p.product_id,
+                     CASE
+                       WHEN p.brand = 'Apple' THEN CASE WHEN p.image_url = '/products/macbook-pro.webp' THEN '/products/macbook-air.webp' ELSE '/products/macbook-pro.webp' END
+                       WHEN p.gpu_type = 'dedicated' THEN CASE WHEN p.image_url = '/products/lenovo-loq.webp' THEN '/products/gaming-laptop.jpg' ELSE '/products/lenovo-loq.webp' END
+                       WHEN p.image_url IN ('/products/office-laptop.jpg', '/products/catalog-office.png', '/products/asus-zenbook.webp', '/products/msi-modern.webp')
+                         THEN CASE WHEN p.image_url = '/products/msi-modern.webp' THEN '/products/catalog-office.png' ELSE '/products/msi-modern.webp' END
+                       ELSE CASE WHEN p.image_url = '/products/acer-aspire.webp' THEN '/products/catalog-study.webp' ELSE '/products/acer-aspire.webp' END
+                     END,
+                     1
+              FROM products p
+              WHERE NOT EXISTS (SELECT 1 FROM product_images pi WHERE pi.product_id = p.product_id AND pi.sort_order = 1);
+
+              -- Third gallery image (sort_order = 2)
+              INSERT INTO product_images (product_id, image_url, sort_order)
+              SELECT p.product_id,
+                     CASE
+                       WHEN p.brand = 'Apple' THEN '/products/asus-zenbook.webp'
+                       WHEN p.gpu_type = 'dedicated' THEN CASE WHEN p.image_url = '/products/asus-rog-strix.webp' THEN '/products/dell-g15.webp' WHEN p.image_url = '/products/dell-g15.webp' THEN '/products/asus-rog-strix.webp' ELSE '/products/catalog-gaming.webp' END
+                       WHEN p.image_url = '/products/asus-zenbook.webp' THEN '/products/office-laptop.jpg'
+                       ELSE '/products/asus-zenbook.webp'
+                     END,
+                     2
+              FROM products p
+              WHERE NOT EXISTS (SELECT 1 FROM product_images pi WHERE pi.product_id = p.product_id AND pi.sort_order = 2);
+
+              -- Fourth gallery image (sort_order = 3)
+              INSERT INTO product_images (product_id, image_url, sort_order)
+              SELECT p.product_id,
+                     CASE
+                       WHEN p.brand = 'Apple' THEN '/products/catalog-office.png'
+                       WHEN p.gpu_type = 'dedicated' THEN CASE WHEN p.image_url = '/products/gaming-laptop.jpg' THEN '/products/asus-rog-strix.webp' ELSE '/products/gaming-laptop.jpg' END
+                       ELSE CASE WHEN p.image_url = '/products/asus-vivobook-15.jpg' THEN '/products/study-laptop.jpg' ELSE '/products/asus-vivobook-15.jpg' END
+                     END,
+                     3
+              FROM products p
+              WHERE NOT EXISTS (SELECT 1 FROM product_images pi WHERE pi.product_id = p.product_id AND pi.sort_order = 3);

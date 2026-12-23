@@ -5,13 +5,13 @@ import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BadgeCheck, CheckCircle2, ChevronRight, Cpu, HardDrive,
+  BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Cpu, HardDrive,
   Laptop, MemoryStick, Monitor, Package, RefreshCw,
   ShieldCheck, ShoppingCart, Sparkles, Star, Truck,
 } from "lucide-react";
 import { useProduct, useProducts } from "@/hooks";
 import { reviewApi } from "@ecommerce/lib/api";
-import type { Product } from "@ecommerce/lib/types";
+import type { Product, ProductColorOption } from "@ecommerce/lib/types";
 import { useAuthStore, useCartStore, toast } from "@ecommerce/lib/store";
 import { Button, Badge, QuantitySelector } from "@ecommerce/ui";
 import { formatDate, formatPrice, LOW_STOCK_THRESHOLD } from "@ecommerce/lib/utils";
@@ -41,30 +41,36 @@ function parseSpecsJson(raw?: string | null): ExtendedSpecs {
   }
 }
 
+function parseColorsJson(raw?: string | null): ProductColorOption[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is ProductColorOption =>
+        Boolean(item) && typeof item.name === "string" && typeof item.hex === "string"
+    );
+  } catch {
+    return [];
+  }
+}
+
+function buildGalleryImages(product: Product, colors: ProductColorOption[]): string[] {
+  const unique = new Set<string>();
+  if (product.imageUrl) unique.add(product.imageUrl);
+  for (const url of product.galleryImages ?? []) {
+    if (url) unique.add(url);
+  }
+  for (const c of colors) {
+    if (c.imageUrl) unique.add(c.imageUrl);
+  }
+  return Array.from(unique);
+}
+
 export default function ProductDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
   const t = useTranslations("ProductDetail");
-  const { addItem } = useCartStore();
-  const [quantity, setQuantity] = useState(1);
-  const [addedToCart, setAddedToCart] = useState(false);
-
   const { data: product, isLoading, isError } = useProduct(id);
-  const extraSpecs = useMemo(() => parseSpecsJson(product?.specsJson), [product?.specsJson]);
-
-  const handleAddToCart = () => {
-    if (!product) return;
-    addItem(product, quantity);
-    setAddedToCart(true);
-    toast.success(t("added"), `${product.productTitle} × ${quantity}`);
-    setTimeout(() => setAddedToCart(false), 2000);
-  };
-
-  const handleBuyNow = () => {
-    if (!product) return;
-    addItem(product, quantity);
-    router.push("/cart");
-  };
 
   if (isLoading) {
     return (
@@ -98,14 +104,74 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
     );
   }
 
+  return <ProductDetailContent key={product.productId} product={product} />;
+}
+
+function ProductDetailContent({ product }: { product: Product }) {
+  const router = useRouter();
+  const t = useTranslations("ProductDetail");
+  const { addItem } = useCartStore();
+  const extraSpecs = useMemo(() => parseSpecsJson(product.specsJson), [product.specsJson]);
+  const colors = useMemo(() => parseColorsJson(product.colorsJson), [product.colorsJson]);
+  const galleryImages = useMemo(() => buildGalleryImages(product, colors), [product, colors]);
+
+  const [selectedColor, setSelectedColor] = useState<string | undefined>(() => colors[0]?.name);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [quantity, setQuantity] = useState(1);
+  const [addedToCart, setAddedToCart] = useState(false);
+
+  const selectedColorOption = useMemo(
+    () => colors.find((c) => c.name === selectedColor) ?? colors[0],
+    [colors, selectedColor]
+  );
+
+  const handleSelectColor = (option: ProductColorOption) => {
+    setSelectedColor(option.name);
+    if (option.imageUrl) {
+      const idx = galleryImages.indexOf(option.imageUrl);
+      if (idx >= 0) setActiveImageIndex(idx);
+    }
+  };
+
+  const buildCartProduct = (): Product => {
+    const colorImage = selectedColorOption?.imageUrl || galleryImages[activeImageIndex] || product.imageUrl;
+    return colorImage && colorImage !== product.imageUrl
+      ? { ...product, imageUrl: colorImage }
+      : product;
+  };
+
+  const handleAddToCart = () => {
+    const chosenColor = selectedColorOption?.name;
+    addItem(buildCartProduct(), quantity, chosenColor);
+    setAddedToCart(true);
+    const label = chosenColor
+      ? `${product.productTitle} (${chosenColor}) × ${quantity}`
+      : `${product.productTitle} × ${quantity}`;
+    toast.success(t("added"), label);
+    setTimeout(() => setAddedToCart(false), 2000);
+  };
+
+  const handleBuyNow = () => {
+    addItem(buildCartProduct(), quantity, selectedColorOption?.name);
+    router.push("/cart");
+  };
+
   return (
     <div className={s.page}>
       <Breadcrumb product={product} />
 
       <div className={s.layout}>
-        <ProductGallery product={product} />
+        <ProductGallery
+          product={product}
+          images={galleryImages}
+          activeIndex={activeImageIndex}
+          onChangeIndex={setActiveImageIndex}
+        />
         <ProductInfo
           product={product}
+          colors={colors}
+          selectedColor={selectedColorOption?.name}
+          onSelectColor={handleSelectColor}
           quantity={quantity}
           onQuantityChange={setQuantity}
           addedToCart={addedToCart}
@@ -114,9 +180,13 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
         />
       </div>
 
-      {/* Rich Description + Technical Specs */}
-      <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
-        <ProductOverviewSection product={product} extraSpecs={extraSpecs} />
+      {/* Left overview scrolls cleanly inside exact height of right specs card on desktop */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-stretch">
+        <div className="relative">
+          <div className="lg:absolute lg:inset-0">
+            <ProductOverviewSection product={product} extraSpecs={extraSpecs} colors={colors} />
+          </div>
+        </div>
         <ProductSpecsTable product={product} extraSpecs={extraSpecs} />
       </div>
 
@@ -155,13 +225,37 @@ function Breadcrumb({ product }: { product: Product }) {
   );
 }
 
-function ProductGallery({ product }: { product: Product }) {
+function ProductGallery({
+  product,
+  images,
+  activeIndex,
+  onChangeIndex,
+}: {
+  product: Product;
+  images: string[];
+  activeIndex: number;
+  onChangeIndex: (index: number) => void;
+}) {
   const t = useTranslations("ProductDetail");
   const months = product.warrantyMonths ?? 12;
   const discountPct =
     product.originalPrice && product.originalPrice > product.priceUnit
       ? Math.round(((product.originalPrice - product.priceUnit) / product.originalPrice) * 100)
       : 0;
+
+  const safeIndex = images.length > 0 ? activeIndex % images.length : 0;
+  const activeImage = images[safeIndex] ?? product.imageUrl;
+  const hasMultiple = images.length > 1;
+
+  const handlePrev = () => {
+    if (!hasMultiple) return;
+    onChangeIndex((safeIndex - 1 + images.length) % images.length);
+  };
+
+  const handleNext = () => {
+    if (!hasMultiple) return;
+    onChangeIndex((safeIndex + 1) % images.length);
+  };
 
   const guarantees = [
     { icon: BadgeCheck, text: t("genuine"), color: "text-primary-600 bg-primary-50" },
@@ -171,7 +265,7 @@ function ProductGallery({ product }: { product: Product }) {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full flex-col gap-4">
       <div className={s.gallery}>
         <div className="absolute top-4 left-4 z-10 flex flex-wrap gap-2">
           {discountPct > 0 && (
@@ -186,13 +280,14 @@ function ProductGallery({ product }: { product: Product }) {
           )}
         </div>
 
-        {product.imageUrl ? (
+        {activeImage ? (
           <Image
-            src={product.imageUrl}
+            key={activeImage}
+            src={activeImage}
             alt={product.productTitle}
             fill
             priority
-            className="object-contain p-6"
+            className="object-contain p-6 transition-opacity duration-200"
             sizes="(max-width: 768px) 100vw, 50vw"
           />
         ) : (
@@ -200,10 +295,65 @@ function ProductGallery({ product }: { product: Product }) {
             <ShoppingCart className="h-24 w-24 text-primary-200" />
           </div>
         )}
+
+        {hasMultiple && (
+          <>
+            <button
+              type="button"
+              onClick={handlePrev}
+              aria-label={t("prevImage")}
+              className="absolute left-3 top-1/2 -translate-y-1/2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow-md ring-1 ring-slate-200/80 hover:bg-white hover:text-primary-600 transition-all cursor-pointer"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              aria-label={t("nextImage")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow-md ring-1 ring-slate-200/80 hover:bg-white hover:text-primary-600 transition-all cursor-pointer"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+            <span className="absolute bottom-3 right-3 z-10 rounded-full bg-slate-900/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
+              {safeIndex + 1} / {images.length}
+            </span>
+          </>
+        )}
       </div>
 
+      {/* Multi-image Thumbnail Strip */}
+      {hasMultiple && (
+        <div className="grid grid-cols-4 gap-2.5">
+          {images.map((imgUrl, idx) => {
+            const isActive = idx === safeIndex;
+            return (
+              <button
+                key={`${imgUrl}-${idx}`}
+                type="button"
+                onClick={() => onChangeIndex(idx)}
+                aria-label={`${product.productTitle} - ${idx + 1}`}
+                aria-current={isActive ? "true" : undefined}
+                className={`relative aspect-[4/3] overflow-hidden rounded-2xl border bg-white p-1.5 transition-all cursor-pointer ${
+                  isActive
+                    ? "border-primary-500 ring-2 ring-primary-500/30 shadow-sm"
+                    : "border-slate-200/80 opacity-80 hover:opacity-100 hover:border-slate-300"
+                }`}
+              >
+                <Image
+                  src={imgUrl}
+                  alt={`${product.productTitle} #${idx + 1}`}
+                  fill
+                  sizes="120px"
+                  className="object-contain p-1"
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Purchase guarantees strip */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="mt-auto grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {guarantees.map((item) => {
           const Icon = item.icon;
           return (
@@ -224,10 +374,14 @@ function ProductGallery({ product }: { product: Product }) {
 }
 
 function ProductInfo({
-  product, quantity, onQuantityChange,
+  product, colors, selectedColor, onSelectColor,
+  quantity, onQuantityChange,
   addedToCart, onAddToCart, onBuyNow,
 }: {
   product: Product;
+  colors: ProductColorOption[];
+  selectedColor?: string;
+  onSelectColor: (option: ProductColorOption) => void;
   quantity: number; onQuantityChange: (q: number) => void;
   addedToCart: boolean;
   onAddToCart: () => void; onBuyNow: () => void;
@@ -255,7 +409,7 @@ function ProductInfo({
   ].filter((spec) => Boolean(spec.value));
 
   return (
-    <div className="rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs">
+    <div className="flex h-full flex-col rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs">
       <div className={s.infoTopRow}>
         {product.category && <Badge variant="info">{product.category.categoryTitle}</Badge>}
         {product.brand && <Badge variant="default">{product.brand}</Badge>}
@@ -317,6 +471,49 @@ function ProductInfo({
         </div>
       )}
 
+      {colors.length > 0 && (
+        <div className="mb-5">
+          <div className="mb-2 flex items-center gap-2 text-sm">
+            <span className="font-semibold text-slate-600">{t("colorLabel")}</span>
+            <span className="font-bold text-navy">{selectedColor}</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {colors.map((option) => {
+              const isSelected = option.name === selectedColor;
+              return (
+                <button
+                  key={option.name}
+                  type="button"
+                  onClick={() => onSelectColor(option)}
+                  aria-pressed={isSelected}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                    isSelected
+                      ? "border-primary-500 bg-primary-50/70 text-primary-700 ring-2 ring-primary-500/20"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <span
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-300 shadow-2xs"
+                    style={{ backgroundColor: option.hex }}
+                  >
+                    {isSelected && (
+                      <Check
+                        className={`h-2.5 w-2.5 ${
+                          option.hex.toUpperCase() === "#E2E8F0" || option.hex.toUpperCase() === "#CBD5E1"
+                            ? "text-slate-900"
+                            : "text-white"
+                        }`}
+                      />
+                    )}
+                  </span>
+                  <span>{option.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <StockStatus inStock={inStock} quantity={product.quantity} />
 
       {inStock && (
@@ -331,7 +528,7 @@ function ProductInfo({
         </div>
       )}
 
-      <div className={s.actionRow}>
+      <div className={`${s.actionRow} mt-auto pt-2`}>
         <Button onClick={onAddToCart} variant="outline" size="lg" disabled={!inStock} className="flex-1">
           {addedToCart ? t("added") : (
             <><ShoppingCart className="h-5 w-5" /> {t("addToCart")}</>
@@ -366,11 +563,15 @@ function StockStatus({ inStock, quantity }: { inStock: boolean; quantity: number
 function ProductOverviewSection({
   product,
   extraSpecs,
+  colors,
 }: {
   product: Product;
   extraSpecs: ExtendedSpecs;
+  colors: ProductColorOption[];
 }) {
   const t = useTranslations("ProductDetail");
+  const locale = useLocale();
+  const isVi = locale === "vi";
 
   const descriptionText =
     product.description?.trim() ||
@@ -378,6 +579,53 @@ function ProductOverviewSection({
       title: product.productTitle,
       brand: product.brand || "DuoT Store",
     });
+
+  const isDedicated = product.gpuType === "dedicated";
+  const ramLabel = product.ramGb ? `${product.ramGb} GB` : "16 GB";
+  const ssdLabel = product.ssdGb
+    ? product.ssdGb >= 1000
+      ? `${product.ssdGb / 1000} TB NVMe`
+      : `${product.ssdGb} GB NVMe`
+    : "512 GB NVMe";
+  const colorNames = colors.map((c) => c.name).join(", ");
+  const warrantyMonths = product.warrantyMonths ?? 12;
+
+  const performanceDetail = isVi
+    ? isDedicated
+      ? `Sức mạnh từ vi xử lý ${product.cpu || "hiệu năng cao"} kết hợp card đồ họa rời ${product.gpu || "chuyên dụng"} cùng ${ramLabel} RAM và ổ cứng ${ssdLabel} cho phép ${product.productTitle} xử lý mượt mà các tựa game eSports/AAA, dựng video 4K, thiết kế đồ họa 3D (Blender, AutoCAD, Premiere) cũng như chạy Docker và mô hình AI cục bộ mà không bị nghẽn cổ chai.`
+      : `Trang bị vi xử lý ${product.cpu || "tiết kiệm điện thế hệ mới"} đi kèm đồ họa ${product.gpu || "tích hợp"}, bộ nhớ ${ramLabel} RAM và ổ cứng tốc độ cao ${ssdLabel}, ${product.productTitle} khởi động hệ điều hành trong vài giây và giữ nhịp vận hành êm ái, mát mẻ khi mở đồng thời hàng chục tab trình duyệt, bộ công cụ Office, bảng tính lớn hoặc IDE lập trình.`
+    : isDedicated
+      ? `Powered by ${product.cpu || "a high-performance processor"} paired with dedicated ${product.gpu || "graphics"}, ${ramLabel} RAM, and a fast ${ssdLabel} SSD, ${product.productTitle} smoothly handles modern gaming, 3D rendering, video editing, and demanding engineering workloads without thermal bottlenecks.`
+      : `Equipped with ${product.cpu || "a modern power-efficient CPU"}, ${product.gpu || "integrated graphics"}, ${ramLabel} RAM, and ${ssdLabel} storage, ${product.productTitle} boots in seconds and stays cool and whisper-quiet across heavy browser multitasking, office suites, and software development.`;
+
+  const displayDetail = isVi
+    ? `Màn hình ${product.screen || "Full HD sắc nét"} mang lại không gian hiển thị rộng rãi, chi tiết rõ ràng và độ tương phản cân đối cho cả làm việc nhiều giờ lẫn giải trí. Lớp phủ chống chói giúp hạn chế phản xạ ánh sáng trong môi trường văn phòng, quán cà phê hoặc giảng đường.`
+    : `Its ${product.screen || "crisp Full HD"} display delivers sharp details, balanced contrast, and comfortable viewing angles for long study, work, or entertainment sessions, while minimizing glare in brightly lit rooms.`;
+
+  const designParts: string[] = [];
+  if (extraSpecs.weight) designParts.push(isVi ? `trọng lượng khoảng ${extraSpecs.weight}` : `weighing around ${extraSpecs.weight}`);
+  if (extraSpecs.battery) designParts.push(isVi ? `pin ${extraSpecs.battery}` : `${extraSpecs.battery} battery`);
+  if (extraSpecs.ports) designParts.push(isVi ? `đầy đủ cổng kết nối (${extraSpecs.ports})` : `versatile ports (${extraSpecs.ports})`);
+  if (colorNames) designParts.push(isVi ? `nhiều tùy chọn màu sắc (${colorNames})` : `color finishes including ${colorNames}`);
+
+  const designDetail = isVi
+    ? `Hoàn thiện chỉn chu theo ngôn ngữ thiết kế đặc trưng của ${product.brand || "hãng"}${designParts.length ? ` với ${designParts.join(", ")}` : ""}. ${extraSpecs.keyboard ? `Bàn phím ${extraSpecs.keyboard} cho cảm giác gõ chắc tay, chính xác trong thời gian dài.` : "Bàn phím hành trình êm cùng touchpad rộng giúp thao tác thuận tiện khi di chuyển."}`
+    : `Crafted with ${product.brand || "the brand"}'s signature build quality${designParts.length ? `, featuring ${designParts.join(", ")}` : ""}. ${extraSpecs.keyboard ? `The ${extraSpecs.keyboard} keyboard offers comfortable tactile feedback for extended typing sessions.` : "A responsive keyboard and spacious precision touchpad keep you productive anywhere."}`;
+
+  const audienceDetail = isVi
+    ? isDedicated
+      ? `Lựa chọn đáng cân nhắc cho game thủ, sinh viên khối ngành kỹ thuật – thiết kế đồ họa – CNTT và nhà sáng tạo nội dung cần hiệu năng GPU rời ổn định. Khi mua tại DuoT Store, máy đi kèm bảo hành điện tử chính hãng ${warrantyMonths} tháng, hỗ trợ kiểm tra bảo hành trực tuyến và miễn phí giao hàng cho đơn từ 15 triệu đồng.`
+      : `Phù hợp với sinh viên, nhân viên văn phòng, lập trình viên và người thường xuyên di chuyển cần chiếc máy bền bỉ, pin tốt và tối ưu chi phí. Sản phẩm được áp dụng bảo hành chính hãng ${warrantyMonths} tháng tại DuoT Store cùng chính sách đổi trả minh bạch trong 30 ngày.`
+    : isDedicated
+      ? `Ideal for gamers, 3D/video creators, and engineering students who need reliable dedicated GPU horsepower. Backed by DuoT Store's ${warrantyMonths}-month official e-warranty and free shipping on qualifying orders.`
+      : `An excellent daily driver for students, business professionals, and developers looking for reliability, portability, and all-day efficiency — backed by a ${warrantyMonths}-month official warranty and 30-day return support at DuoT Store.`;
+
+  const sections = [
+    { title: t("overviewPerformanceTitle"), body: performanceDetail },
+    { title: t("overviewDisplayTitle"), body: displayDetail },
+    { title: t("overviewDesignTitle"), body: designDetail },
+    { title: t("overviewAudienceTitle"), body: audienceDetail },
+  ];
 
   const fallbackHighlights = [
     product.cpu ? `CPU ${product.cpu}` : null,
@@ -392,32 +640,43 @@ function ProductOverviewSection({
       : fallbackHighlights;
 
   return (
-    <section className="lg:col-span-7 rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs">
-      <h2 className="text-xl font-extrabold tracking-tight text-navy mb-4">
+    <section className="flex flex-col lg:h-full rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs">
+      <h2 className="shrink-0 text-xl font-extrabold tracking-tight text-navy mb-4">
         {t("description")}
       </h2>
-      <p className="text-slate-600 leading-relaxed whitespace-pre-line text-[15px]">
-        {descriptionText}
-      </p>
+      <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-2 space-y-5">
+        <p className="text-slate-600 leading-relaxed whitespace-pre-line text-[15px]">
+          {descriptionText}
+        </p>
 
-      {highlights.length > 0 && (
-        <div className="mt-6 pt-6 border-t border-slate-100">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-primary-600 mb-3.5">
-            {t("highlightsTitle")}
-          </h3>
-          <ul className="space-y-3">
-            {highlights.map((point) => (
-              <li
-                key={point}
-                className="flex items-start gap-3 rounded-2xl bg-slate-50/90 p-3.5 text-sm text-slate-700 border border-slate-100"
-              >
-                <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
-                <span className="leading-relaxed">{point}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="space-y-3.5">
+          {sections.map((sec) => (
+            <div key={sec.title} className="rounded-2xl bg-slate-50/75 p-4 border border-slate-100">
+              <h3 className="text-sm font-bold text-navy mb-1.5">{sec.title}</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">{sec.body}</p>
+            </div>
+          ))}
         </div>
-      )}
+
+        {highlights.length > 0 && (
+          <div className="pt-5 border-t border-slate-100">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-primary-600 mb-3.5">
+              {t("highlightsTitle")}
+            </h3>
+            <ul className="space-y-2.5">
+              {highlights.map((point) => (
+                <li
+                  key={point}
+                  className="flex items-start gap-3 rounded-2xl bg-slate-50/90 p-3.5 text-sm text-slate-700 border border-slate-100"
+                >
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
+                  <span className="leading-relaxed">{point}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -458,7 +717,7 @@ function ProductSpecsTable({
   const populated = rows.filter(([, value]) => Boolean(value));
 
   return (
-    <section className="lg:col-span-5 rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-xs">
+    <section className="rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs">
       <h2 className="text-xl font-extrabold tracking-tight text-navy mb-4">
         {t("specsTitle")}
       </h2>

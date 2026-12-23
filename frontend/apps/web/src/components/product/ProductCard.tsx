@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Product } from "@ecommerce/lib/types";
 import { useCartStore, toast } from "@ecommerce/lib/store";
-import { cn } from "@ecommerce/lib/utils";
+import { cn, parseProductColors } from "@ecommerce/lib/utils";
 import { Link } from "@/i18n/navigation";
 import {
   ProductImage,
@@ -44,6 +44,7 @@ export default function ProductCard({ product, className, compare }: ProductCard
   const { addItem } = useCartStore();
   const [addedToCart, setAddedToCart] = useState(false);
   const inStock = (product.quantity ?? 0) > 0;
+  const colors = parseProductColors(product.colorsJson);
   const discountPct =
     product.originalPrice && product.originalPrice > product.priceUnit
       ? Math.round(((product.originalPrice - product.priceUnit) / product.originalPrice) * 100)
@@ -64,9 +65,13 @@ export default function ProductCard({ product, className, compare }: ProductCard
     e.preventDefault();
     e.stopPropagation();
     if (!inStock) return;
-    addItem(product);
+    const defaultColor = colors[0]?.name;
+    addItem(product, 1, defaultColor);
     setAddedToCart(true);
-    toast.success(t("added"), product.productTitle);
+    toast.success(
+      t("added"),
+      defaultColor ? `${product.productTitle} (${defaultColor})` : product.productTitle
+    );
     setTimeout(() => setAddedToCart(false), 1500);
   };
 
@@ -145,13 +150,27 @@ export default function ProductCard({ product, className, compare }: ProductCard
           <div className={s.priceFooter}>
             <div>
               <ProductPrice price={product.priceUnit} originalPrice={product.originalPrice} />
-              <StockLabel
-                quantity={product.quantity}
-                labels={{
-                  outOfStock: t("outOfStock"),
-                  remaining: t("remaining", { count: product.quantity }),
-                }}
-              />
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <StockLabel
+                  quantity={product.quantity}
+                  labels={{
+                    outOfStock: t("outOfStock"),
+                    remaining: t("remaining", { count: product.quantity }),
+                  }}
+                />
+                {colors.length > 0 && (
+                  <div className="flex items-center gap-1" aria-label="Colors">
+                    {colors.slice(0, 4).map((c) => (
+                      <span
+                        key={c.name}
+                        title={c.name}
+                        className="h-3.5 w-3.5 rounded-full border border-slate-300 shadow-2xs"
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

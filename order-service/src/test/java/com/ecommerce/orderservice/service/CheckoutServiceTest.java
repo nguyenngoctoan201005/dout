@@ -199,6 +199,23 @@ class CheckoutServiceTest {
                 .isEqualTo(HttpStatus.CONFLICT);
     }
 
+    @Test
+    void lineAndItemRecordsPreserveSelectedColorAcrossJsonRoundTrip() throws Exception {
+        var req = new CheckoutService.Request(
+                "Minh", "0912345678", "Hanoi", null,
+                List.of(new CheckoutService.Item(41, 1, "Bạc Ánh Kim")),
+                "COD", null
+        );
+        String raw = objectMapper.writeValueAsString(req);
+        CheckoutService.Request parsed = objectMapper.readValue(raw, CheckoutService.Request.class);
+        assertThat(parsed.items().getFirst().color()).isEqualTo("Bạc Ánh Kim");
+
+        var line = new CheckoutService.Line(41, 1, "Apple MacBook Air 13 inch M1", BigDecimal.valueOf(18_990_000), "Bạc Ánh Kim");
+        String lineJson = objectMapper.writeValueAsString(line);
+        CheckoutService.Line parsedLine = objectMapper.readValue(lineJson, CheckoutService.Line.class);
+        assertThat(parsedLine.color()).isEqualTo("Bạc Ánh Kim");
+    }
+
     private static Object createPendingRow(RowMapper<?> mapper, int id, String owner, UUID reservation, String status,
                                            String payload, String paymentMethod, String voucherCode) throws Exception {
         var rs = mock(java.sql.ResultSet.class);

@@ -154,7 +154,15 @@
     "aiGenerating": "Generating...",
     "aiNeedTitle": "Enter the product name before generating an AI description.",
     "aiDescSuccess": "AI generated the product description",
-    "aiDescError": "Could not generate AI description right now."
+    "aiDescError": "Could not generate AI description right now.",
+    "colorsLabel": "Product colors",
+    "colorsHint": "Pick quick presets or add custom color variants. Per-color image URL is optional.",
+    "addColor": "Add color",
+    "colorNamePlaceholder": "Color name (e.g. Titanium Gray)",
+    "colorImagePlaceholder": "Color-specific image URL (optional)",
+    "noColorsYet": "No colors added yet. Pick a preset above or click \"Add color\".",
+    "galleryLabel": "Gallery images (one URL per line)",
+    "galleryPlaceholder": "/products/macbook-air.webp\n/products/office-laptop.jpg"
   },
   "Orders": {
     "CANCELLING": "Cancelling",
@@ -172,6 +180,7 @@
     "noOrders": "No orders yet",
     "processing": "Processing",
     "order": "#{id}",
+    "color": "Color: {color}",
     "PLACED": "Placed",
     "PENDING_PAYMENT": "Pending payment",
     "CONFIRMED": "Confirmed",

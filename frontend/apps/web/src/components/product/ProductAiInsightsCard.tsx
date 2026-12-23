@@ -8,7 +8,13 @@ import { aiApi } from "@ecommerce/lib/api";
 import { Button } from "@ecommerce/ui";
 import { FormattedAiText } from "@/components/ai/FormattedAiText";
 
-export function ProductAiInsightsCard({ productId }: { productId: number }) {
+export function ProductAiInsightsCard({
+  productId,
+  embedded = false,
+}: {
+  productId: number;
+  embedded?: boolean;
+}) {
   const t = useTranslations("ProductDetail");
   const [requested, setRequested] = useState(false);
 
@@ -34,7 +40,7 @@ export function ProductAiInsightsCard({ productId }: { productId: number }) {
   return (
     <section
       aria-label={t("aiInsightsTitle")}
-      className="mt-10 rounded-3xl border border-primary-200/80 bg-gradient-to-br from-sky-50/70 via-white to-blue-50/50 p-6 sm:p-8 shadow-xs"
+      className={`${embedded ? "" : "mt-10 "}rounded-3xl border border-primary-200/80 bg-gradient-to-br from-sky-50/70 via-white to-blue-50/50 p-6 sm:p-7 shadow-xs`}
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -69,8 +75,8 @@ export function ProductAiInsightsCard({ productId }: { productId: number }) {
       )}
 
       {data && (
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-          <div className="lg:col-span-5 space-y-3.5 rounded-2xl border border-slate-200/80 bg-white p-4">
+        <div className={embedded ? "mt-5 space-y-4" : "mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 items-start"}>
+          <div className={`${embedded ? "" : "lg:col-span-5 "}space-y-3.5 rounded-2xl border border-slate-200/80 bg-white p-4`}>
             {scores.map(({ label, value, icon: Icon }) => (
               <div key={label}>
                 <div className="mb-1.5 flex items-center justify-between text-xs">
@@ -93,7 +99,7 @@ export function ProductAiInsightsCard({ productId }: { productId: number }) {
             </p>
           </div>
 
-          <div className="lg:col-span-7 rounded-2xl border border-slate-200/80 bg-white p-5">
+          <div className={`${embedded ? "" : "lg:col-span-7 "}rounded-2xl border border-slate-200/80 bg-white p-5`}>
             <FormattedAiText text={data.summary} />
           </div>
         </div>

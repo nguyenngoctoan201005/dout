@@ -54,6 +54,9 @@ public final class Product extends AbstractMappedEntity implements Serializable 
     @Column(name = "specs_json", columnDefinition = "text")
     private String specsJson;
 
+    @Column(name = "colors_json", columnDefinition = "text")
+    private String colorsJson;
+
     @Column(name = "description", columnDefinition = "text")
     private String description;
 

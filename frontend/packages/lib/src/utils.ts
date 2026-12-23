@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { UserResponse } from "./types";
+import type { ProductColorOption, UserResponse } from "./types";
 
 export const LOW_STOCK_THRESHOLD = 3;
 export const SHIPPING_FEE = 30000;
@@ -104,4 +104,18 @@ export function isSafeInternalPath(path: string | null | undefined, allowedPrefi
     return allowedPrefixes.some((prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`));
   }
   return true;
+}
+
+export function parseProductColors(raw?: string | null): ProductColorOption[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is ProductColorOption =>
+        Boolean(item) && typeof item.name === "string" && typeof item.hex === "string"
+    );
+  } catch {
+    return [];
+  }
 }

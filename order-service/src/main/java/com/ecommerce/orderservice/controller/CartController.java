@@ -28,7 +28,7 @@ public class CartController {
     @PutMapping("/items")
     public List<CartService.CartItem> upsert(@AuthenticationPrincipal Jwt jwt,
                                              @Valid @RequestBody CartService.UpsertItem item) {
-        return cart.upsert(jwt.getSubject(), item.productId(), item.quantity());
+        return cart.upsert(jwt.getSubject(), item.productId(), item.quantity(), item.color());
     }
 
     @PostMapping("/merge")

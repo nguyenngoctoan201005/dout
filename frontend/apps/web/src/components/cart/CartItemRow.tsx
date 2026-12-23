@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useTranslations } from "next-intl";
 import { Trash2, ShoppingBag } from "lucide-react";
 import { formatPrice } from "@ecommerce/lib/utils";
 import { QuantitySelector } from "@ecommerce/ui";
@@ -15,14 +16,15 @@ interface CartItemRowProps {
 }
 
 export default function CartItemRow({ item, onUpdateQuantity, onRemove }: CartItemRowProps) {
-  const { product, quantity } = item;
+  const t = useTranslations("Cart");
+  const { product, quantity, selectedColor } = item;
 
   return (
     <div className={s.row}>
       <Link href={`/products/${product.productId}`} className="flex-shrink-0">
         <div className={s.thumbWrap}>
           {product.imageUrl ? (
-            <Image src={product.imageUrl} alt={product.productTitle} fill sizes="96px" className="object-cover" />
+            <Image src={product.imageUrl} alt={product.productTitle} fill sizes="96px" className="object-contain p-1" />
           ) : (
             <div className={s.thumbPlaceholder}>
               <ShoppingBag className="h-8 w-8 text-gray-300" />
@@ -39,6 +41,11 @@ export default function CartItemRow({ item, onUpdateQuantity, onRemove }: CartIt
         </Link>
         {product.category && (
           <p className={s.category}>{product.category.categoryTitle}</p>
+        )}
+        {selectedColor && (
+          <span className="mt-1 inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+            {t("color", { color: selectedColor })}
+          </span>
         )}
         <p className={s.price}>{formatPrice(product.priceUnit)}</p>
       </div>

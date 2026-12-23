@@ -1,0 +1,78 @@
+databaseChangeLog:
+  - changeSet:
+      id: duot-store-series-studio-images
+      author: duot-store
+      comment: Assign clean studio product images matched by brand and laptop series across all 100 laptops.
+      changes:
+        - sql:
+            sql: |
+              -- Apple
+              UPDATE products SET image_url = '/products/macbook-air.webp'
+              WHERE brand = 'Apple' AND lower(product_title) LIKE '%macbook air%';
+
+              UPDATE products SET image_url = '/products/macbook-pro.webp'
+              WHERE brand = 'Apple' AND lower(product_title) LIKE '%macbook pro%';
+
+              -- ASUS
+              UPDATE products SET image_url = '/products/asus-vivobook.webp'
+              WHERE brand = 'ASUS' AND (lower(product_title) LIKE '%vivobook%' OR sku = 'DEMO-STUDY-15');
+
+              UPDATE products SET image_url = '/products/asus-zenbook.webp'
+              WHERE brand = 'ASUS' AND (lower(product_title) LIKE '%zenbook%' OR lower(product_title) LIKE '%expertbook%');
+
+              UPDATE products SET image_url = '/products/asus-rog-strix.webp'
+              WHERE brand = 'ASUS' AND (lower(product_title) LIKE '%rog%' OR lower(product_title) LIKE '%tuf%');
+
+              -- Lenovo
+              UPDATE products SET image_url = '/products/lenovo-loq.webp'
+              WHERE brand = 'Lenovo' AND (lower(product_title) LIKE '%loq%' OR lower(product_title) LIKE '%legion%');
+
+              UPDATE products SET image_url = '/products/office-laptop.jpg'
+              WHERE brand = 'Lenovo' AND (lower(product_title) LIKE '%thinkpad%' OR sku = 'DEMO-OFFICE-14');
+
+              UPDATE products SET image_url = '/products/catalog-study.webp'
+              WHERE brand = 'Lenovo' AND (lower(product_title) LIKE '%ideapad%' OR lower(product_title) LIKE 'lenovo v%');
+
+              UPDATE products SET image_url = '/products/catalog-office.png'
+              WHERE brand = 'Lenovo' AND (lower(product_title) LIKE '%thinkbook%' OR lower(product_title) LIKE '%yoga%');
+
+              -- Dell
+              UPDATE products SET image_url = '/products/dell-g15.webp'
+              WHERE brand = 'Dell' AND lower(product_title) LIKE '%gaming g15%';
+
+              UPDATE products SET image_url = '/products/catalog-office.png'
+              WHERE brand = 'Dell' AND (lower(product_title) LIKE '%latitude%' OR lower(product_title) LIKE '%xps%');
+
+              UPDATE products SET image_url = '/products/asus-vivobook-15.jpg'
+              WHERE brand = 'Dell' AND (lower(product_title) LIKE '%inspiron%' OR lower(product_title) LIKE '%vostro%');
+
+              -- Acer
+              UPDATE products SET image_url = '/products/acer-aspire.webp'
+              WHERE brand = 'Acer' AND (lower(product_title) LIKE '%aspire%' OR lower(product_title) LIKE '%swift%');
+
+              UPDATE products SET image_url = '/products/dell-g15.webp'
+              WHERE brand = 'Acer' AND (lower(product_title) LIKE '%nitro%' OR sku = 'DEMO-GAMING-16');
+
+              UPDATE products SET image_url = '/products/catalog-gaming.webp'
+              WHERE brand = 'Acer' AND lower(product_title) LIKE '%predator%';
+
+              -- HP
+              UPDATE products SET image_url = '/products/study-laptop.jpg'
+              WHERE brand = 'HP' AND (lower(product_title) LIKE '%pavilion%' OR lower(product_title) LIKE 'hp 14%' OR lower(product_title) LIKE 'hp 15%');
+
+              UPDATE products SET image_url = '/products/msi-modern.webp'
+              WHERE brand = 'HP' AND (lower(product_title) LIKE '%probook%' OR lower(product_title) LIKE '%elitebook%' OR lower(product_title) LIKE '%envy%');
+
+              UPDATE products SET image_url = '/products/gaming-laptop.jpg'
+              WHERE brand = 'HP' AND lower(product_title) LIKE '%victus%';
+
+              UPDATE products SET image_url = '/products/catalog-gaming.webp'
+              WHERE brand = 'HP' AND lower(product_title) LIKE '%omen%';
+
+              -- MSI & Gigabyte
+              UPDATE products SET image_url = '/products/msi-modern.webp'
+              WHERE brand = 'MSI' AND (lower(product_title) LIKE '%modern%' OR lower(product_title) LIKE '%prestige%');
+
+              UPDATE products SET image_url = '/products/catalog-gaming.webp'
+              WHERE (brand = 'MSI' AND (lower(product_title) LIKE '%katana%' OR lower(product_title) LIKE '%cyborg%' OR lower(product_title) LIKE '%thin%'))
+                 OR brand = 'Gigabyte';

@@ -154,7 +154,15 @@
     "aiGenerating": "Đang tạo...",
     "aiNeedTitle": "Hãy nhập tên sản phẩm trước khi dùng AI tạo mô tả.",
     "aiDescSuccess": "AI đã tạo mô tả sản phẩm thành công",
-    "aiDescError": "Không thể tạo mô tả AI lúc này."
+    "aiDescError": "Không thể tạo mô tả AI lúc này.",
+    "colorsLabel": "Màu sắc sản phẩm",
+    "colorsHint": "Chọn nhanh màu phổ biến hoặc thêm màu tùy chỉnh. Ảnh theo màu là tùy chọn.",
+    "addColor": "Thêm màu",
+    "colorNamePlaceholder": "Tên màu (vd: Xám Titan)",
+    "colorImagePlaceholder": "URL ảnh riêng cho màu (tùy chọn)",
+    "noColorsYet": "Chưa có màu nào. Nhấn gợi ý bên trên hoặc \"Thêm màu\".",
+    "galleryLabel": "Thư viện ảnh phụ (mỗi dòng 1 URL)",
+    "galleryPlaceholder": "/products/macbook-air.webp\n/products/office-laptop.jpg"
   },
   "Orders": {
     "CANCELLING": "Đang hủy",
@@ -172,6 +180,7 @@
     "noOrders": "Chưa có đơn hàng nào",
     "processing": "Đang xử lý",
     "order": "#{id}",
+    "color": "Màu: {color}",
     "PLACED": "Đã đặt",
     "PENDING_PAYMENT": "Chờ thanh toán",
     "CONFIRMED": "Đã xác nhận",
