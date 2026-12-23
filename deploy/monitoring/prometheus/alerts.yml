@@ -39,7 +39,7 @@ groups:
 
       - alert: HighGatewayLatencyP95
         expr: |
-          histogram_quantile(0.95, sum by (le, route) (rate(apisix_http_latency_bucket{type="request"}[5m]))) > 2000
+          histogram_quantile(0.95, sum by (le, route) (rate(apisix_http_latency_bucket{type="request",route!="ai-api"}[5m]))) > 2000
         for: 2m
         labels:
           severity: warning
