@@ -101,6 +101,8 @@ Thư viện dùng chung nội bộ: `common-lib` gồm 5 module (`common-core`, 
 
 ## 4. Hướng dẫn chạy trên Windows
 
+> Xem bản hướng dẫn đầy đủ từng bước (điền `.env`, cài Ollama `bge-m3`, 3 chế độ chạy Docker Compose, Smoke Test, kịch bản Demo 10 phút và xử lý lỗi thường gặp) tại **[docs/RUN_GUIDE.md](docs/RUN_GUIDE.md)**.
+
 Chỉ cần cài và mở **Docker Desktop** (không cần cài sẵn Java, Maven hay Node.js trên máy). Mở PowerShell tại thư mục gốc chứa `docker-compose.yml`:
 
 ### Bước 1: Tạo file `.env`
