@@ -194,6 +194,9 @@ docker compose down -v
   .\scripts\update-service.ps1 -Service warranty-service
   ```
 - **Tài liệu kịch bản Kiểm thử, Giám sát & Cập nhật hệ thống đầy đủ**: xem [docs/TEST_AND_UPDATE_SCENARIOS.md](docs/TEST_AND_UPDATE_SCENARIOS.md).
+- **Hồ sơ Phân tích, Thiết kế (Use Case, Kiến trúc, ERD 9 DB, Sequence, RAG) & Thống kê kết quả**: xem [docs/SYSTEM_ANALYSIS_DESIGN_AND_STATS.md](docs/SYSTEM_ANALYSIS_DESIGN_AND_STATS.md).
+- **Hồ sơ Cơ sở Dữ liệu (9 file SQL dump PostgreSQL 16 + `pgvector`)**: xem [docs/database/README.md](docs/database/README.md).
+- **Hướng dẫn Cài đặt, Chạy và Xử lý sự cố chi tiết**: xem [docs/RUN_GUIDE.md](docs/RUN_GUIDE.md).
 
 ---
 
