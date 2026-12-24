@@ -23,6 +23,7 @@ import type {
   WarrantyStatus,
 } from "./types";
 import { useAuthStore } from "./store/authStore";
+import { buildOptionalAuthHeaders, executeWithOptionalAuth, type OptionalAuthContext } from "./utils";
 
 function resolveApiBaseUrl(): string {
   if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
@@ -256,17 +257,58 @@ export const notificationApi = {
   listAll: () => apiClient.get<NotificationLog[]>("/api/notifications/all"),
 };
 
-function optionalAuthHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const token = useAuthStore.getState().token ?? localStorage.getItem("access_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
+function readStoredAccessToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return useAuthStore.getState().token ?? localStorage.getItem("access_token");
 }
+
+function optionalAuthHeaders(): Record<string, string> {
+  return buildOptionalAuthHeaders(readStoredAccessToken());
+}
+
+const optionalAuthContext: OptionalAuthContext = {
+  getToken: readStoredAccessToken,
+  refreshToken: refreshAccessTokenSingleFlight,
+  onAuthCleared: () => {
+    useAuthStore.getState().logout();
+  },
+};
 
 export const aiApi = {
   chat: (payload: { message: string; history?: AiChatTurn[]; maxPrice?: number; minRamGb?: number }) =>
-    publicCatalogClient.post<AiChatResponse>("/api/ai/chat", payload, {
-      timeout: 60000,
-      headers: optionalAuthHeaders(),
+    executeWithOptionalAuth(optionalAuthContext, async (headers) => {
+      try {
+        const res = await publicCatalogClient.post<AiChatResponse>("/api/ai/chat", payload, {
+          timeout: 60000,
+          headers,
+        });
+        return { status: res.status, value: res };
+      } catch (err) {
+        if (axios.isAxiosError(err) && err.response?.status === 401 && headers.Authorization) {
+          return {
+            status: 401,
+            value: null as unknown as Awaited<ReturnType<typeof publicCatalogClient.post<AiChatResponse>>>,
+          };
+        }
+        throw err;
+      }
+    }),
+  streamChat: (
+    payload: { message: string; history?: AiChatTurn[]; maxPrice?: number; minRamGb?: number },
+    signal?: AbortSignal
+  ) =>
+    executeWithOptionalAuth(optionalAuthContext, async (headers) => {
+      const response = await fetch(aiApi.streamChatUrl(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+          ...headers,
+        },
+        body: JSON.stringify(payload),
+        signal,
+      });
+      return { status: response.status, value: response };
     }),
   streamChatUrl: () => `${API_BASE_URL}/api/ai/chat/stream`,
   optionalAuthHeaders,

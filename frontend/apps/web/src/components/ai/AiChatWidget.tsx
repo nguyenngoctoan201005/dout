@@ -63,15 +63,7 @@ export default function AiChatWidget() {
     setLoading(true);
 
     try {
-      const response = await fetch(aiApi.streamChatUrl(), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-          ...aiApi.optionalAuthHeaders(),
-        },
-        body: JSON.stringify({ message: trimmed, history }),
-      });
+      const response = await aiApi.streamChat({ message: trimmed, history });
 
       if (!response.ok || !response.body) {
         throw new Error(`Stream status ${response.status}`);

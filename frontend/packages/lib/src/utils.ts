@@ -80,6 +80,66 @@ export function isTokenExpired(token: string | null | undefined, skewSeconds = 3
   return claims.exp * 1000 <= Date.now() + skewSeconds * 1000;
 }
 
+export function buildOptionalAuthHeaders(token: string | null | undefined): Record<string, string> {
+  if (!token || isTokenExpired(token)) return {};
+  return { Authorization: `Bearer ${token}` };
+}
+
+export interface OptionalAuthContext {
+  getToken: () => string | null;
+  refreshToken: () => Promise<string | null>;
+  onAuthCleared: () => void;
+}
+
+export async function executeWithOptionalAuth<T>(
+  ctx: OptionalAuthContext,
+  request: (headers: Record<string, string>) => Promise<{ status: number; value: T }>
+): Promise<T> {
+  const rawToken = ctx.getToken();
+  let authHeaders: Record<string, string> = {};
+
+  if (rawToken) {
+    if (!isTokenExpired(rawToken)) {
+      authHeaders = { Authorization: `Bearer ${rawToken}` };
+    } else {
+      let refreshed: string | null = null;
+      try {
+        refreshed = await ctx.refreshToken();
+      } catch {
+        refreshed = null;
+      }
+      if (refreshed) {
+        authHeaders = { Authorization: `Bearer ${refreshed}` };
+      } else {
+        ctx.onAuthCleared();
+      }
+    }
+  }
+
+  const first = await request(authHeaders);
+  if (first.status !== 401 || !authHeaders.Authorization) {
+    return first.value;
+  }
+
+  let refreshed: string | null = null;
+  try {
+    refreshed = await ctx.refreshToken();
+  } catch {
+    refreshed = null;
+  }
+
+  if (refreshed && `Bearer ${refreshed}` !== authHeaders.Authorization) {
+    const second = await request({ Authorization: `Bearer ${refreshed}` });
+    if (second.status !== 401) {
+      return second.value;
+    }
+  }
+
+  ctx.onAuthCleared();
+  const anonymous = await request({});
+  return anonymous.value;
+}
+
 export function hasAdminRole(token: string | null | undefined, user?: UserResponse | null): boolean {
   const claims = parseJwtPayload(token);
   if (claims?.realm_access?.roles?.some((r) => r === "ADMIN" || r === "ROLE_ADMIN")) {

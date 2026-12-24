@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  buildOptionalAuthHeaders,
   calculateShippingFee,
+  executeWithOptionalAuth,
   FREE_SHIPPING_THRESHOLD,
   hasAdminRole,
   isSafeInternalPath,
@@ -49,6 +51,79 @@ describe("@ecommerce/lib security & utility helpers", () => {
     assert.equal(isTokenExpired(expired), true);
     assert.equal(isTokenExpired(valid), false);
     assert.equal(isTokenExpired("not-a-jwt"), true);
+    assert.deepEqual(buildOptionalAuthHeaders(expired), {});
+    assert.deepEqual(buildOptionalAuthHeaders("not-a-jwt"), {});
+    assert.deepEqual(buildOptionalAuthHeaders(valid), { Authorization: `Bearer ${valid}` });
+  });
+
+  it("refreshes expired tokens or falls back anonymously for optional-auth AI requests", async () => {
+    const expired = makeJwt({ exp: Math.floor(Date.now() / 1000) - 10 });
+    const fresh = makeJwt({ exp: Math.floor(Date.now() / 1000) + 600 });
+
+    // Case 1: expired token -> refresh succeeds -> sends refreshed Bearer token
+    const seen1: Array<Record<string, string>> = [];
+    let cleared1 = 0;
+    const res1 = await executeWithOptionalAuth(
+      {
+        getToken: () => expired,
+        refreshToken: async () => fresh,
+        onAuthCleared: () => {
+          cleared1 += 1;
+        },
+      },
+      async (headers) => {
+        seen1.push(headers);
+        return { status: 200, value: "ok-refreshed" };
+      }
+    );
+    assert.equal(res1, "ok-refreshed");
+    assert.equal(cleared1, 0);
+    assert.deepEqual(seen1, [{ Authorization: `Bearer ${fresh}` }]);
+
+    // Case 2: expired token -> refresh fails -> clears stale auth and sends anonymous request
+    const seen2: Array<Record<string, string>> = [];
+    let cleared2 = 0;
+    const res2 = await executeWithOptionalAuth(
+      {
+        getToken: () => expired,
+        refreshToken: async () => null,
+        onAuthCleared: () => {
+          cleared2 += 1;
+        },
+      },
+      async (headers) => {
+        seen2.push(headers);
+        return { status: 200, value: "ok-guest" };
+      }
+    );
+    assert.equal(res2, "ok-guest");
+    assert.equal(cleared2, 1);
+    assert.deepEqual(seen2, [{}]);
+
+    // Case 3: non-expired token rejected with 401 (e.g. Keycloak key rotation) -> falls back anonymously
+    const seen3: Array<Record<string, string>> = [];
+    let cleared3 = 0;
+    const res3 = await executeWithOptionalAuth(
+      {
+        getToken: () => fresh,
+        refreshToken: async () => {
+          throw new Error("refresh failed");
+        },
+        onAuthCleared: () => {
+          cleared3 += 1;
+        },
+      },
+      async (headers) => {
+        seen3.push(headers);
+        if (headers.Authorization) {
+          return { status: 401, value: "unauthorized" };
+        }
+        return { status: 200, value: "ok-after-401" };
+      }
+    );
+    assert.equal(res3, "ok-after-401");
+    assert.equal(cleared3, 1);
+    assert.deepEqual(seen3, [{ Authorization: `Bearer ${fresh}` }, {}]);
   });
 
   it("validates safe internal redirect paths to prevent open redirects", () => {
