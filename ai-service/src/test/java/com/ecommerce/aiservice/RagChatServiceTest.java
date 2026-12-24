@@ -377,4 +377,71 @@ class RagChatServiceTest {
 
         assertThat(response.recommendedProducts()).isEmpty();
     }
+
+    @Test
+    void doesNotInheritPriorBudgetFilterWhenUserAsksSpecificCatalogModel() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct cyborg = sampleLaptop(401, "MSI Cyborg 15 A12VE", "MSI", 20_490_000L, "dedicated");
+        CatalogProduct modern = sampleLaptop(402, "MSI Modern 15 B12MO", "MSI", 12_790_000L, "integrated");
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(cyborg, modern));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(
+                new Document("doc-401", "MSI Cyborg 15 A12VE RTX 4050", Map.of(
+                        "type", "product", "productId", 401, "title", "MSI Cyborg 15 A12VE"
+                )),
+                new Document("doc-402", "MSI Modern 15 B12MO", Map.of(
+                        "type", "product", "productId", 402, "title", "MSI Modern 15 B12MO"
+                ))
+        ));
+
+        List<ChatTurn> history = List.of(
+                new ChatTurn("user", "Laptop dưới 15 triệu cho sinh viên"),
+                new ChatTurn("assistant", "Gợi ý MSI Modern 15 B12MO (12.790.000 VND).")
+        );
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+        ChatResponse response = service.chat(new ChatRequest("MSI Cyborg 15 A12VE", history, null, null));
+
+        assertThat(response.ragTrace().appliedFilters()).doesNotContainKey("maxPrice");
+        assertThat(response.ragTrace().rewrittenQuery()).isEqualTo("MSI Cyborg 15 A12VE");
+        assertThat(response.recommendedProducts()).isNotEmpty();
+        assertThat(response.recommendedProducts().getFirst().productTitle()).isEqualTo("MSI Cyborg 15 A12VE");
+    }
+
+    @Test
+    void stopsInheritingOlderBudgetFilterWhenPreviousTurnPivotedToSpecificProduct() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct dellG15 = sampleLaptop(501, "Dell Gaming G15 5530 i5", "Dell", 24_990_000L, "dedicated");
+        CatalogProduct dellInspiron = sampleLaptop(502, "Dell Inspiron 15 3520", "Dell", 13_490_000L, "integrated");
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(dellG15, dellInspiron));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(
+                new Document("doc-501", "Dell Gaming G15 5530 i5 RTX 4050", Map.of(
+                        "type", "product", "productId", 501, "title", "Dell Gaming G15 5530 i5"
+                )),
+                new Document("doc-502", "Dell Inspiron 15 3520", Map.of(
+                        "type", "product", "productId", 502, "title", "Dell Inspiron 15 3520"
+                ))
+        ));
+
+        List<ChatTurn> history = List.of(
+                new ChatTurn("user", "Laptop dưới 15 triệu cho sinh viên"),
+                new ChatTurn("assistant", "Gợi ý Dell Inspiron 15 3520..."),
+                new ChatTurn("user", "Dell Gaming G15 5530 i5 sản phẩm này còn không"),
+                new ChatTurn("assistant", "Dell Gaming G15 5530 i5 – còn hàng, 9 chiếc có sẵn.")
+        );
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+        ChatResponse response = service.chat(new ChatRequest("thông tin của sản phẩm này", history, null, null));
+
+        assertThat(response.ragTrace().appliedFilters()).doesNotContainKey("maxPrice");
+        assertThat(response.ragTrace().rewrittenQuery()).contains("Dell Gaming G15 5530 i5");
+        assertThat(response.ragTrace().rewrittenQuery()).doesNotContain("15 triệu");
+        assertThat(response.recommendedProducts()).isNotEmpty();
+        assertThat(response.recommendedProducts().getFirst().productTitle()).isEqualTo("Dell Gaming G15 5530 i5");
+    }
 }

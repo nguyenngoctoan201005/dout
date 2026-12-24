@@ -4,7 +4,7 @@ export const productsStyles = {
   header: "flex flex-wrap items-center justify-between gap-4 mb-6",
   title: "text-2xl font-extrabold tracking-tight text-navy",
   toolbar: "flex items-center gap-3",
-  body: "flex gap-6",
+  body: "flex items-start gap-6",
   main: "flex-1 min-w-0",
   grid: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5",
   skeletonCard: "bg-white rounded-2xl border border-slate-200/80 overflow-hidden animate-pulse",

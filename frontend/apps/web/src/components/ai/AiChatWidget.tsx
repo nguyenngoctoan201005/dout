@@ -1,21 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Sparkles, X, Send, RotateCcw, Laptop, ShoppingCart, ExternalLink, ChevronDown, ChevronUp, Database } from "lucide-react";
+import { Sparkles, X, Send, RotateCcw, ChevronDown, ChevronUp, Database } from "lucide-react";
 import { aiApi } from "@ecommerce/lib/api";
-import type { AiChatTurn, AiRagTrace, AiRecommendedProduct, Product } from "@ecommerce/lib/types";
-import { useAuthStore, useCartStore, toast } from "@ecommerce/lib/store";
+import type { AiChatTurn, AiRagTrace } from "@ecommerce/lib/types";
+import { useAuthStore } from "@ecommerce/lib/store";
 import { formatPrice } from "@ecommerce/lib/utils";
-import { Link } from "@/i18n/navigation";
 import { FormattedAiText } from "./FormattedAiText";
+
+const MIN_TEXTAREA_HEIGHT = 40;
+const MAX_TEXTAREA_HEIGHT = 120;
 
 interface ChatBubble {
   id: string;
   role: "user" | "assistant";
   content: string;
-  products?: AiRecommendedProduct[];
   retrievalMode?: string;
   ragTrace?: AiRagTrace;
   streaming?: boolean;
@@ -23,7 +23,6 @@ interface ChatBubble {
 
 export default function AiChatWidget() {
   const t = useTranslations("AiChat");
-  const { addItem } = useCartStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -31,6 +30,7 @@ export default function AiChatWidget() {
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const nextIdRef = useRef(0);
 
   useEffect(() => {
@@ -38,6 +38,20 @@ export default function AiChatWidget() {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, loading, open]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (!input) {
+      el.style.height = `${MIN_TEXTAREA_HEIGHT}px`;
+      el.style.overflowY = "hidden";
+      return;
+    }
+    el.style.height = "auto";
+    const nextHeight = Math.min(Math.max(el.scrollHeight, MIN_TEXTAREA_HEIGHT), MAX_TEXTAREA_HEIGHT);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > MAX_TEXTAREA_HEIGHT ? "auto" : "hidden";
+  }, [input, open]);
 
   const quickPrompts = isAuthenticated
     ? [t("quick1"), t("quick2"), t("quick3"), t("quick4"), t("quickOrders")]
@@ -84,11 +98,10 @@ export default function AiChatWidget() {
         try {
           const parsed = JSON.parse(dataLine) as Record<string, unknown>;
           if (eventName === "meta") {
-            const products = (parsed.recommendedProducts as AiRecommendedProduct[] | undefined) ?? [];
             const mode = typeof parsed.retrievalMode === "string" ? parsed.retrievalMode : undefined;
             const ragTrace = parsed.ragTrace as AiRagTrace | undefined;
             setMessages((prev) =>
-              prev.map((m) => (m.id === assistantId ? { ...m, products, retrievalMode: mode, ragTrace } : m))
+              prev.map((m) => (m.id === assistantId ? { ...m, retrievalMode: mode, ragTrace } : m))
             );
           } else if (eventName === "token") {
             const chunk = typeof parsed.text === "string" ? parsed.text : "";
@@ -138,7 +151,6 @@ export default function AiChatWidget() {
             id: assistantId,
             role: "assistant",
             content: data.answer,
-            products: data.recommendedProducts,
             retrievalMode: data.retrievalMode,
             ragTrace: data.ragTrace,
             streaming: false,
@@ -158,26 +170,6 @@ export default function AiChatWidget() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickAdd = (item: AiRecommendedProduct) => {
-    if (item.quantity <= 0) return;
-    const product: Product = {
-      productId: item.productId,
-      productTitle: item.productTitle,
-      brand: item.brand ?? undefined,
-      priceUnit: Number(item.priceUnit),
-      originalPrice: item.originalPrice != null ? Number(item.originalPrice) : undefined,
-      imageUrl: item.imageUrl ?? undefined,
-      cpu: item.cpu ?? undefined,
-      gpu: item.gpu ?? undefined,
-      ramGb: item.ramGb ?? undefined,
-      ssdGb: item.ssdGb ?? undefined,
-      screen: item.screen ?? undefined,
-      quantity: item.quantity,
-    };
-    addItem(product, 1);
-    toast.success(t("addedToast"), item.productTitle);
   };
 
   return (
@@ -371,73 +363,6 @@ export default function AiChatWidget() {
                     </div>
                   )}
                 </div>
-
-                {msg.products && msg.products.length > 0 && (
-                  <div className="mt-2 w-full space-y-2">
-                    {msg.products.map((item) => (
-                      <div
-                        key={item.productId}
-                        className="flex items-center gap-3 rounded-2xl border border-primary-100 bg-white p-2.5 shadow-2xs hover:border-primary-300 transition-colors"
-                      >
-                        <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
-                          {item.imageUrl ? (
-                            <Image
-                              src={item.imageUrl}
-                              alt={item.productTitle}
-                              fill
-                              sizes="56px"
-                              className="object-contain p-1"
-                            />
-                          ) : (
-                            <Laptop className="h-6 w-6 text-slate-400" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <Link
-                            href={`/products/${item.productId}`}
-                            onClick={() => setOpen(false)}
-                            className="line-clamp-1 text-xs font-bold text-navy hover:text-primary-600"
-                          >
-                            {item.productTitle}
-                          </Link>
-                          <p className="truncate text-[11px] text-slate-500 mt-0.5">
-                            {[
-                              item.ramGb ? `${item.ramGb}GB` : null,
-                              item.ssdGb ? `${item.ssdGb}GB SSD` : null,
-                              item.gpu,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                          <div className="mt-1 flex items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold text-primary-600">
-                              {formatPrice(Number(item.priceUnit))}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <Link
-                                href={`/products/${item.productId}`}
-                                onClick={() => setOpen(false)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 transition-colors"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                {t("viewDetail")}
-                              </Link>
-                              <button
-                                type="button"
-                                disabled={item.quantity <= 0}
-                                onClick={() => handleQuickAdd(item)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-primary-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-primary-700 disabled:opacity-40 transition-colors cursor-pointer"
-                              >
-                                <ShoppingCart className="h-3 w-3" />
-                                {t("addToCart")}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             ))}
 
@@ -454,15 +379,24 @@ export default function AiChatWidget() {
               e.preventDefault();
               void sendMessage(input);
             }}
-            className="flex items-center gap-2 border-t border-slate-200/80 bg-white p-3"
+            className="flex items-end gap-2 border-t border-slate-200/80 bg-white p-3"
           >
-            <input
-              type="text"
+            <textarea
+              ref={textareaRef}
+              rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void sendMessage(input);
+                }
+              }}
               placeholder={t("placeholder")}
               disabled={loading}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-navy placeholder:text-slate-400 focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+              className={`flex-1 resize-none min-h-[40px] max-h-[120px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm leading-5 text-navy placeholder:text-slate-400 focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 ${
+                input ? "overflow-y-hidden" : "h-10 whitespace-nowrap overflow-hidden"
+              }`}
             />
             <button
               type="submit"

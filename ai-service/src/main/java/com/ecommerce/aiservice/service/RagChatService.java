@@ -729,19 +729,30 @@ public class RagChatService {
      * Multi-turn Conversational Query Rewriting:
      * Combines previous user intent with follow-up refinements while letting the latest turn override constraints.
      */
-    private RewrittenQuery rewriteQueryWithHistory(ChatRequest request, String userQuery) {
+    private RewrittenQuery rewriteQueryWithHistory(
+            ChatRequest request,
+            String userQuery,
+            List<CatalogProduct> liveCatalog) {
         QueryFilters currentFilters = extractFiltersFromQuery(userQuery, request.maxPrice(), request.minRamGb());
         List<ChatTurn> history = request.history();
-        if (history == null || history.isEmpty() || !isFollowUpQuery(userQuery)) {
+        if (history == null || history.isEmpty()
+                || matchesSpecificCatalogProduct(userQuery, liveCatalog)
+                || !isFollowUpQuery(userQuery)) {
             return new RewrittenQuery(userQuery, userQuery, currentFilters, false);
         }
 
-        // Gather up to last 2 user turns to recover prior shopping context
+        // Gather up to last 2 user turns to recover prior shopping context,
+        // stopping at any turn that already pivoted to a specific catalog product
+        // so older budget/spec filters from earlier unrelated turns do not leak in.
         List<String> priorUserTurns = new ArrayList<>();
         for (int i = history.size() - 1; i >= 0 && priorUserTurns.size() < 2; i--) {
             ChatTurn turn = history.get(i);
             if ("user".equalsIgnoreCase(turn.role()) && StringUtils.hasText(turn.content())) {
-                priorUserTurns.add(0, turn.content().trim());
+                String content = turn.content().trim();
+                priorUserTurns.add(0, content);
+                if (matchesSpecificCatalogProduct(content, liveCatalog)) {
+                    break;
+                }
             }
         }
         if (priorUserTurns.isEmpty()) {
@@ -760,6 +771,47 @@ public class RagChatService {
         QueryFilters merged = new QueryFilters(mergedMaxPrice, mergedMinRam, mergedBrand, mergedGpu);
         String rewritten = priorContext + " | Yêu cầu tiếp theo: " + userQuery;
         return new RewrittenQuery(userQuery, rewritten, merged, true);
+    }
+
+    private boolean matchesSpecificCatalogProduct(String query, List<CatalogProduct> catalog) {
+        if (catalog == null || catalog.isEmpty()) {
+            return false;
+        }
+        String normQuery = normalizeText(query).trim();
+        if (normQuery.length() < 5) {
+            return false;
+        }
+        boolean hasFollowUpCue = normQuery.contains("con nao") || normQuery.contains("may nao")
+                || normQuery.contains("mau nao") || normQuery.contains("trong do")
+                || normQuery.contains("the con") || normQuery.contains("vay con")
+                || normQuery.contains("re hon") || normQuery.contains("nhe hon")
+                || normQuery.contains("manh hon") || normQuery.contains("tam gia");
+        int queryTokenCount = countSignificantTokens(normQuery);
+
+        for (CatalogProduct p : catalog) {
+            String normTitle = normalizeText(safe(p.productTitle())).trim();
+            if (normTitle.length() >= 6 && normQuery.contains(normTitle)) {
+                return true;
+            }
+            if (!hasFollowUpCue && queryTokenCount >= 2 && normTitle.contains(normQuery)) {
+                return true;
+            }
+            String normSku = normalizeText(safe(p.sku())).trim();
+            if (normSku.length() >= 4 && normQuery.contains(normSku)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int countSignificantTokens(String normalizedText) {
+        int count = 0;
+        for (String tok : normalizedText.split("[^a-z0-9]+")) {
+            if (tok.length() >= 2 && !tok.equals("laptop") && !tok.equals("may") && !tok.equals("hang")) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private boolean isFollowUpQuery(String query) {
@@ -791,11 +843,11 @@ public class RagChatService {
 
     private RetrievalBundle retrieveContext(ChatRequest request, String userQuery, String authorizationHeader) {
         long retrievalStart = System.nanoTime();
-        RewrittenQuery rq = rewriteQueryWithHistory(request, userQuery);
+        List<CatalogProduct> liveCatalog = getCachedCatalog();
+        RewrittenQuery rq = rewriteQueryWithHistory(request, userQuery, liveCatalog);
         String effectiveQuery = rq.rewrittenQuery();
         QueryFilters filters = rq.filters();
 
-        List<CatalogProduct> liveCatalog = getCachedCatalog();
         Map<Integer, CatalogProduct> liveById = new LinkedHashMap<>();
         for (CatalogProduct p : liveCatalog) {
             liveById.put(p.productId(), p);
@@ -1278,9 +1330,18 @@ public class RagChatService {
                 p.category() != null ? normalizeText(safe(p.category().categoryTitle())) : ""
         );
 
+        // Exact full/partial product title match boost
+        if (!normTitle.isEmpty() && normQuery.contains(normTitle)) {
+            score += 90;
+        } else if (!normTitle.isEmpty() && normQuery.length() >= 6 && normTitle.contains(normQuery)) {
+            score += 60;
+        }
+
         // Exact model / series phrase match boost (solves dense vector weakness on exact SKUs)
         for (String modelKeyword : List.of("thinkpad", "vivobook", "zenbook", "ideapad", "inspiron", "latitude",
-                "nitro", "aspire", "predator", "tuf", "rog", "strix", "victus", "pavilion", "probook", "katana", "legion", "loq")) {
+                "nitro", "aspire", "predator", "tuf", "rog", "strix", "zephyrus", "victus", "pavilion", "probook",
+                "elitebook", "envy", "omen", "katana", "cyborg", "modern", "thin", "prestige", "legion", "loq",
+                "macbook", "swift", "gram", "xps", "vostro")) {
             if (normQuery.contains(modelKeyword) && normTitle.contains(modelKeyword)) {
                 score += 35;
             }

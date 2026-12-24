@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./api": "./src/api.ts",
+    "./ai-format": "./src/aiFormat.ts",
     "./navigation": "./src/navigation.ts",
 
     "./utils": "./src/utils.ts",

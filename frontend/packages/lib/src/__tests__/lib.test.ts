@@ -15,6 +15,13 @@ import {
   formatDate,
   SHIPPING_FEE,
 } from "../utils.ts";
+import {
+  extractLeadingLabel,
+  normalizeAiText,
+  parseAiBlocks,
+  parseAiInline,
+  parseSpecChips,
+} from "../aiFormat.ts";
 import { useCartStore } from "../store/cartStore.ts";
 import { useShippingProfileStore, getShippingProfileKey } from "../store/shippingProfileStore.ts";
 import type { Product } from "../types.ts";
@@ -205,6 +212,129 @@ function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   }
   return keys.sort();
 }
+
+describe("AI response markdown formatter (@ecommerce/lib/ai-format)", () => {
+  it("normalizes Vietnamese VND prices, percentages, and French spacing before colons", () => {
+    const input = "RAM\u202f: 16 GB | Giá\u202f: 12\u202f790\u202f000\u202fVND, giảm 10 % cho đơn ≥ 15.000.000 đ (8:00 - 21:30)";
+    const out = normalizeAiText(input);
+    assert.equal(out, "RAM: 16 GB | Giá: 12.790.000 VND, giảm 10% cho đơn ≥ 15.000.000đ (8:00 - 21:30)");
+  });
+
+  it("splits pipe and comma spec lines including bare screen specs into clean chips with zero asterisks", () => {
+    const chips1 = parseSpecChips(
+      normalizeAiText("CPU : Intel Core i5-1235U | GPU : Intel Iris Xe | RAM : 16 GB | SSD : 512 GB NVMe, màn 15.6\" FHD IPS")
+    );
+    assert.deepEqual(chips1, [
+      { label: "CPU", value: "Intel Core i5-1235U" },
+      { label: "GPU", value: "Intel Iris Xe" },
+      { label: "RAM", value: "16 GB" },
+      { label: "SSD", value: "512 GB NVMe" },
+      { label: "Màn hình", value: "15.6\" FHD IPS" },
+    ]);
+
+    const chips2 = parseSpecChips(
+      "*CPU:* Intel Core i3-1315U, *GPU:* Intel UHD, *RAM:* 8 GB, *SSD:* 512 GB NVMe, *Màn:* 15.6\" FHD."
+    );
+    assert.deepEqual(chips2, [
+      { label: "CPU", value: "Intel Core i3-1315U" },
+      { label: "GPU", value: "Intel UHD" },
+      { label: "RAM", value: "8 GB" },
+      { label: "SSD", value: "512 GB NVMe" },
+      { label: "Màn", value: "15.6\" FHD" },
+    ]);
+
+    const chips3 = parseSpecChips(
+      "**Cấu hình chính**: Intel Core i7 / NVIDIA GeForce RTX 4060 / 32 GB RAM / 1 TB SSD"
+    );
+    assert.deepEqual(chips3, [
+      { value: "Intel Core i7" },
+      { value: "NVIDIA GeForce RTX 4060" },
+      { value: "32 GB RAM" },
+      { value: "1 TB SSD" },
+    ]);
+
+    const chips4 = parseSpecChips(
+      "CPU i3-1315U, GPU Intel UHD, 8 GB RAM, 512 GB SSD, màn 15.6\" FHD"
+    );
+    assert.deepEqual(chips4, [
+      { label: "CPU", value: "i3-1315U" },
+      { label: "GPU", value: "Intel UHD" },
+      { value: "8 GB RAM" },
+      { value: "512 GB SSD" },
+      { label: "Màn hình", value: "15.6\" FHD" },
+    ]);
+  });
+
+  it("extracts leading labels cleanly whether bold markers wrap before or after the colon", () => {
+    assert.deepEqual(extractLeadingLabel("**Lý do**: RAM 16 GB cho đa nhiệm mạnh"), {
+      label: "Lý do:",
+      rest: "RAM 16 GB cho đa nhiệm mạnh",
+    });
+    assert.deepEqual(extractLeadingLabel("**Lý do:** Giá rẻ, phù hợp học tập"), {
+      label: "Lý do:",
+      rest: "Giá rẻ, phù hợp học tập",
+    });
+    assert.deepEqual(extractLeadingLabel("*Lý do:* Bàn phím êm"), {
+      label: "Lý do:",
+      rest: "Bàn phím êm",
+    });
+    assert.deepEqual(extractLeadingLabel("Lý do: Cấu hình ổn định"), {
+      label: "Lý do:",
+      rest: "Cấu hình ổn định",
+    });
+  });
+
+  it("groups multi-line blockquotes with nested bullets into a single callout block", () => {
+    const sample = [
+      "- **MSI Modern 15 B12MO** – 12 790 000 VND",
+      "  - CPU : Intel Core i5-1235U | GPU : Intel Iris Xe | RAM : 16 GB | SSD : 512 GB NVMe, màn 15.6\" FHD IPS",
+      "  - **Lý do**: RAM 16 GB cho đa nhiệm mạnh.",
+      "",
+      "> **Lưu ý**",
+      "> - Tất cả các mẫu trên còn hàng.",
+      "> - Miễn phí ship khi đơn hàng ≥ 15.000.000 đ.",
+      "> - Bạn có thể áp dụng mã **DUOT10** (10 % off) hoặc **FREESHIP**.",
+    ].join("\n");
+
+    const blocks = parseAiBlocks(sample);
+    const header = blocks.find((b) => b.type === "productHeader");
+    assert.ok(header && header.type === "productHeader");
+    assert.equal(header.title, "MSI Modern 15 B12MO");
+    assert.equal(header.price, "12.790.000 VND");
+
+    const specs = blocks.find((b) => b.type === "specs");
+    assert.ok(specs && specs.type === "specs");
+    assert.equal(specs.chips.length, 5);
+
+    const subdetail = blocks.find((b) => b.type === "subdetail");
+    assert.ok(subdetail && subdetail.type === "subdetail");
+    const lbl = extractLeadingLabel(subdetail.content);
+    assert.equal(lbl?.label, "Lý do:");
+    assert.ok(!lbl?.label.includes("*"));
+
+    const quotes = blocks.filter((b) => b.type === "quoteGroup");
+    assert.equal(quotes.length, 1);
+    assert.equal(quotes[0].type, "quoteGroup");
+    assert.equal(quotes[0].lines.length, 4);
+    assert.deepEqual(quotes[0].lines[0], { kind: "heading", content: "Lưu ý" });
+    assert.equal(quotes[0].lines[1].kind, "bullet");
+    assert.equal(quotes[0].lines[1].content, "Tất cả các mẫu trên còn hàng.");
+    assert.ok(quotes[0].lines[2].content.includes("15.000.000đ"));
+    assert.ok(quotes[0].lines[3].content.includes("10% off"));
+  });
+
+  it("parses inline emphasis without breaking dimensions like 1920*1080", () => {
+    const tokens = parseAiInline("Màn 1920*1080, *CPU:* **i5** và `DUOT10`");
+    assert.deepEqual(tokens, [
+      { type: "text", text: "Màn 1920*1080, " },
+      { type: "label", text: "CPU:" },
+      { type: "text", text: " " },
+      { type: "bold", text: "i5" },
+      { type: "text", text: " và " },
+      { type: "code", text: "DUOT10" },
+    ]);
+  });
+});
 
 describe("i18n message catalog parity (web & admin)", () => {
   const currentDir = dirname(fileURLToPath(import.meta.url));

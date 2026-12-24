@@ -2,7 +2,8 @@
 // (filter sidebar, sort select). Conditional/active classes stay inline via cn().
 export const uiStyles = {
   // FilterSidebar
-  sidebarBase: "w-64 flex-shrink-0 space-y-4 fixed md:relative inset-0 z-40 bg-white md:bg-transparent p-4 md:p-0 overflow-y-auto md:overflow-visible",
+  sidebarBase:
+    "w-64 shrink-0 space-y-4 fixed inset-0 z-40 bg-white p-4 overflow-y-auto md:sticky md:inset-auto md:top-28 md:self-start md:z-10 md:bg-transparent md:p-0 md:max-h-[calc(100vh-8rem)] md:overflow-y-auto md:overscroll-contain md:pr-1 [scrollbar-width:thin]",
   sidebarOpen: "block",
   sidebarClosed: "hidden md:block",
   sidebarMobileHead: "flex items-center justify-between md:hidden mb-4",
