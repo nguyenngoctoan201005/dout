@@ -6,6 +6,8 @@ import com.ecommerce.aiservice.dto.AiDtos.ChatRequest;
 import com.ecommerce.aiservice.dto.AiDtos.ChatResponse;
 import com.ecommerce.aiservice.dto.AiDtos.CompareRequest;
 import com.ecommerce.aiservice.dto.AiDtos.CompareResponse;
+import com.ecommerce.aiservice.dto.AiDtos.FeedbackRequest;
+import com.ecommerce.aiservice.dto.AiDtos.FeedbackResponse;
 import com.ecommerce.aiservice.dto.AiDtos.GenerateDescriptionRequest;
 import com.ecommerce.aiservice.dto.AiDtos.GenerateDescriptionResponse;
 import com.ecommerce.aiservice.dto.AiDtos.ProductInsightsResponse;
@@ -64,6 +66,21 @@ public class AiController {
     @PostMapping("/api/ai/compare")
     public CompareResponse compare(@RequestBody @Valid CompareRequest request) {
         return ragChatService.compareProducts(request);
+    }
+
+    @PostMapping("/api/ai/feedback")
+    public FeedbackResponse feedback(@RequestBody @Valid FeedbackRequest request) {
+        String normalizedRating = request.rating().trim().toUpperCase();
+        ragChatService.recordFeedback(normalizedRating, request.retrievalMode());
+        ingestionService.saveFeedback(
+                normalizedRating,
+                request.query(),
+                request.answer(),
+                request.retrievalMode(),
+                request.currentProductId(),
+                request.comment()
+        );
+        return new FeedbackResponse(true, normalizedRating);
     }
 
     @GetMapping("/api/ai/products/{productId}/insights")

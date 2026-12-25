@@ -18,15 +18,26 @@ public final class AiDtos {
 
     public record ChatTurn(
             @NotBlank String role,
-            @NotBlank @Size(max = 2000) String content
+            @NotBlank @Size(max = 8000) String content
     ) {}
 
     public record ChatRequest(
             @NotBlank @Size(max = 1500) String message,
             @Size(max = 20) List<@NotNull @Valid ChatTurn> history,
+            @PositiveOrZero BigDecimal minPrice,
             @PositiveOrZero BigDecimal maxPrice,
-            @Positive Integer minRamGb
-    ) {}
+            @Positive Integer minRamGb,
+            @Positive Integer minSsdGb,
+            @Positive Integer currentProductId
+    ) {
+        public ChatRequest(
+                String message,
+                List<ChatTurn> history,
+                BigDecimal maxPrice,
+                Integer minRamGb) {
+            this(message, history, null, maxPrice, minRamGb, null, null);
+        }
+    }
 
     public record RecommendedProduct(
             int productId,
@@ -66,10 +77,36 @@ public final class AiDtos {
             String answer,
             List<RecommendedProduct> recommendedProducts,
             List<String> sources,
+            List<String> suggestedQuestions,
             String retrievalMode,
             String model,
             boolean llmConfigured,
             RagTrace ragTrace
+    ) {
+        public ChatResponse(
+                String answer,
+                List<RecommendedProduct> recommendedProducts,
+                List<String> sources,
+                String retrievalMode,
+                String model,
+                boolean llmConfigured,
+                RagTrace ragTrace) {
+            this(answer, recommendedProducts, sources, List.of(), retrievalMode, model, llmConfigured, ragTrace);
+        }
+    }
+
+    public record FeedbackRequest(
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "(?i)UP|DOWN") String rating,
+            @Size(max = 1500) String query,
+            @Size(max = 8000) String answer,
+            @Size(max = 40) String retrievalMode,
+            @Positive Integer currentProductId,
+            @Size(max = 500) String comment
+    ) {}
+
+    public record FeedbackResponse(
+            boolean recorded,
+            String rating
     ) {}
 
     public record AiStatusResponse(

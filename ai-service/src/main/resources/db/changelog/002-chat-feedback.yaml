@@ -1,0 +1,20 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-create-ai-chat-feedback
+      author: duot-store
+      changes:
+        - sql:
+            splitStatements: true
+            sql: |
+              CREATE TABLE IF NOT EXISTS ai_chat_feedback (
+                  id BIGSERIAL PRIMARY KEY,
+                  rating VARCHAR(16) NOT NULL,
+                  user_query TEXT,
+                  assistant_answer TEXT,
+                  retrieval_mode VARCHAR(40),
+                  product_id INTEGER,
+                  comment VARCHAR(500),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ai_chat_feedback_created_at
+                  ON ai_chat_feedback (created_at DESC);

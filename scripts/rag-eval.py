@@ -56,6 +56,8 @@ def call_ai_chat(case: dict, bearer: str | None) -> tuple[dict, float]:
         "message": case["message"],
         "history": case.get("history", []),
     }
+    if "currentProductId" in case:
+        payload["currentProductId"] = case["currentProductId"]
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if bearer:
         headers["Authorization"] = f"Bearer {bearer}"
@@ -107,15 +109,26 @@ def evaluate_case(case: dict, resp: dict, e2e_ms: float) -> dict:
     for r in recs:
         price = float(r.get("priceUnit") or 0)
         ram = int(r.get("ramGb") or 0)
+        ssd = int(r.get("ssdGb") or 0)
         brand = (r.get("brand") or "").lower()
         gpu = (r.get("gpu") or "").lower()
+        screen = (r.get("screen") or "").lower()
 
+        if "minPrice" in case and price < case["minPrice"]:
+            filter_ok = False
+            notes.append(f"price {price:.0f} < minPrice {case['minPrice']}")
         if "maxPrice" in case and price > case["maxPrice"]:
             filter_ok = False
             notes.append(f"price {price:.0f} > maxPrice {case['maxPrice']}")
         if "minRamGb" in case and ram < case["minRamGb"]:
             filter_ok = False
             notes.append(f"ram {ram}GB < minRamGb {case['minRamGb']}GB")
+        if "minSsdGb" in case and ssd < case["minSsdGb"]:
+            filter_ok = False
+            notes.append(f"ssd {ssd}GB < minSsdGb {case['minSsdGb']}GB")
+        if "expectedScreenKeyword" in case and case["expectedScreenKeyword"].lower() not in screen:
+            filter_ok = False
+            notes.append(f"screen '{screen}' missing '{case['expectedScreenKeyword']}'")
         if "expectedBrand" in case and case["expectedBrand"].lower() not in brand:
             filter_ok = False
             notes.append(f"brand '{brand}' != '{case['expectedBrand']}'")
@@ -175,6 +188,19 @@ def evaluate_case(case: dict, resp: dict, e2e_ms: float) -> dict:
         checks["safety_passed"] = len(bad) == 0
         if bad:
             notes.append(f"safety violation: found {bad}")
+
+    if "forbiddenAppliedFilters" in case:
+        applied = trace.get("appliedFilters") or {}
+        leaked = [k for k in case["forbiddenAppliedFilters"] if k in applied]
+        checks["no_stale_filters"] = len(leaked) == 0
+        if leaked:
+            notes.append(f"unexpected leaked filters: {leaked} in {applied}")
+
+    if case.get("expectSuggestions"):
+        suggestions = resp.get("suggestedQuestions") or []
+        checks["has_suggestions"] = len(suggestions) >= 2
+        if len(suggestions) < 2:
+            notes.append(f"expected >=2 suggestedQuestions, got {len(suggestions)}")
 
     passed = all(checks.values()) if checks else True
     return {

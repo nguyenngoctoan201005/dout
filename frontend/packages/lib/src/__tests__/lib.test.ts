@@ -17,10 +17,13 @@ import {
 } from "../utils.ts";
 import {
   extractLeadingLabel,
+  matchRecommendedProduct,
   normalizeAiText,
   parseAiBlocks,
   parseAiInline,
   parseSpecChips,
+  preventOrphanUnitBreaks,
+  sanitizeChatHistory,
 } from "../aiFormat.ts";
 import { useCartStore } from "../store/cartStore.ts";
 import { useShippingProfileStore, getShippingProfileKey } from "../store/shippingProfileStore.ts";
@@ -333,6 +336,80 @@ describe("AI response markdown formatter (@ecommerce/lib/ai-format)", () => {
       { type: "text", text: " và " },
       { type: "code", text: "DUOT10" },
     ]);
+  });
+
+  it("matches product headers against recommended products accurately for clickable links", () => {
+    const recs = [
+      { productId: 14, productTitle: "ASUS Vivobook 14 X1404ZA" },
+      { productId: 47, productTitle: "Lenovo ThinkPad E14 Gen 6 Ultra 5" },
+    ];
+    assert.equal(matchRecommendedProduct("ASUS Vivobook 14 X1404ZA", recs)?.productId, 14);
+    assert.equal(matchRecommendedProduct("Lenovo ThinkPad E14 Gen 6", recs)?.productId, 47);
+    assert.equal(matchRecommendedProduct("MacBook Pro 16 M3 Max", recs), undefined);
+  });
+
+  it("prevents awkward mid-unit line breaks inside bold prices, currency, specs, and durations", () => {
+    assert.equal(
+      normalizeAiText("Miễn phí vận chuyển cho mọi đơn hàng từ **15.000.000 đ** trở lên."),
+      "Miễn phí vận chuyển cho mọi đơn hàng từ **15.000.000đ** trở lên."
+    );
+    assert.equal(
+      normalizeAiText("Đơn từ **15.000.000** đ được giảm **10** %."),
+      "Đơn từ **15.000.000đ** được giảm **10%**."
+    );
+    assert.equal(
+      normalizeAiText("Giá 15.000.000 đồng và 2 đèn nền không bị dính chữ."),
+      "Giá 15.000.000 đồng và 2 đèn nền không bị dính chữ."
+    );
+    assert.equal(
+      preventOrphanUnitBreaks("Đơn ≥ 15.000.000 VND, RAM 16 GB, SSD 512 GB NVMe, nặng 1.38 kg, bảo hành 12 tháng, hotline 1800 2097, GPU RTX 4050."),
+      "Đơn ≥\u00a015.000.000\u00a0VND, RAM 16\u00a0GB, SSD 512\u00a0GB\u00a0NVMe, nặng 1.38\u00a0kg, bảo hành 12\u00a0tháng, hotline 1800\u00a02097, GPU RTX\u00a04050."
+    );
+  });
+
+  it("parses Markdown pipe tables cleanly into structured table blocks without raw pipes", () => {
+    const sample = [
+      "**So sánh nhanh**",
+      "| Tiêu chí | Lenovo ThinkBook 14 G6 | HP Pavilion Aero 13 |",
+      "| --- | --- | --- |",
+      "| **CPU** | i5-13420H | Ryzen 5 7535U |",
+      "| **Trọng lượng** | 1.38 kg | 0.97 kg |",
+      "| **Giá** | 16.490.000 đ | 17.890.000 đ |",
+    ].join("\n");
+
+    const blocks = parseAiBlocks(sample);
+    const tbl = blocks.find((b) => b.type === "table");
+    assert.ok(tbl && tbl.type === "table");
+    assert.deepEqual(tbl.headers, ["Tiêu chí", "Lenovo ThinkBook 14 G6", "HP Pavilion Aero 13"]);
+    assert.equal(tbl.rows.length, 3);
+    assert.deepEqual(tbl.rows[0], ["**CPU**", "i5-13420H", "Ryzen 5 7535U"]);
+    assert.deepEqual(tbl.rows[2], ["**Giá**", "16.490.000đ", "17.890.000đ"]);
+  });
+
+  it("strips stray closing bold asterisks when LLM wraps both laptop title and price in bold", () => {
+    const blocks = parseAiBlocks("- **MSI Katana 15 B13VFK – 28.490.000đ**");
+    const header = blocks.find((b) => b.type === "productHeader");
+    assert.ok(header && header.type === "productHeader");
+    assert.equal(header.title, "MSI Katana 15 B13VFK");
+    assert.equal(header.price, "28.490.000đ");
+    assert.equal(header.rest, "");
+  });
+
+  it("sanitizes chat history by excluding error bubbles and capping turn length under backend limits", () => {
+    const longAnswer = "Laptop chi tiết với bảng so sánh dài. ".repeat(100);
+    assert.ok(longAnswer.length > 2500);
+    const history = sanitizeChatHistory([
+      { role: "user", content: "So sánh 4 mẫu laptop" },
+      { role: "assistant", content: longAnswer },
+      { role: "assistant", content: "Không thể kết nối trợ lý AI lúc này.", isError: true },
+      { role: "user", content: "   " },
+      { role: "user", content: "Máy nào bảo hành lâu nhất?" },
+    ]);
+    assert.equal(history.length, 3);
+    assert.equal(history[0].content, "So sánh 4 mẫu laptop");
+    assert.ok(history[1].content.length <= 1800);
+    assert.ok(history[1].content.endsWith("..."));
+    assert.equal(history[2].content, "Máy nào bảo hành lâu nhất?");
   });
 });
 

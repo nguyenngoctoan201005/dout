@@ -6,21 +6,39 @@ import com.ecommerce.aiservice.dto.AiDtos.CatalogProduct;
 import com.ecommerce.aiservice.dto.AiDtos.PolicyDoc;
 import com.ecommerce.aiservice.dto.AiDtos.ProductReviewItem;
 import com.ecommerce.aiservice.dto.AiDtos.ReviewPage;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
+import java.text.NumberFormat;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @Component
 public class CatalogKnowledgeClient {
     private static final Logger log = LoggerFactory.getLogger(CatalogKnowledgeClient.class);
 
     private final RestClient productClient;
+    private final RestClient promotionClient;
+    private final ObjectMapper objectMapper;
 
     public CatalogKnowledgeClient(RestClient.Builder builder, AiProperties props) {
+        this(builder, props, new ObjectMapper());
+    }
+
+    @Autowired
+    public CatalogKnowledgeClient(RestClient.Builder builder, AiProperties props, ObjectMapper objectMapper) {
         this.productClient = builder.clone().baseUrl(props.productUrl()).build();
+        this.promotionClient = StringUtils.hasText(props.promotionUrl())
+                ? builder.clone().baseUrl(props.promotionUrl()).build()
+                : null;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
     }
 
     public List<CatalogProduct> fetchAllProducts() {
@@ -78,18 +96,16 @@ public class CatalogKnowledgeClient {
     }
 
     public List<PolicyDoc> storePolicies() {
+        String voucherSummary = buildLiveVoucherSummary();
         return List.of(
                 new PolicyDoc(
                         "shipping-and-vouchers",
                         "Chính sách vận chuyển, Freeship & Mã giảm giá DuoT Store",
-                        """
-                        Chính sách vận chuyển và khuyến mãi tại DuoT Store:
-                        - Miễn phí vận chuyển (Freeship) toàn quốc cho mọi đơn hàng từ 15.000.000đ trở lên.
-                        - Đơn hàng dưới 15.000.000đ có phí vận chuyển tiêu chuẩn 30.000đ.
-                        - Mã giảm giá DUOT10: Giảm 10% giá trị đơn hàng (tối đa 1.000.000đ), áp dụng trực tiếp tại bước thanh toán.
-                        - Mã giảm giá FREESHIP: Giảm ngay phí vận chuyển cho đơn hàng.
-                        - Tất cả laptop đều là hàng chính hãng 100%, nguyên seal, giá đã bao gồm VAT và xuất hóa đơn đầy đủ.
-                        """
+                        "Chính sách vận chuyển và khuyến mãi tại DuoT Store:\n"
+                                + "- Miễn phí vận chuyển (Freeship) toàn quốc cho mọi đơn hàng từ 15.000.000đ trở lên.\n"
+                                + "- Đơn hàng dưới 15.000.000đ có phí vận chuyển tiêu chuẩn 30.000đ.\n"
+                                + voucherSummary
+                                + "- Tất cả laptop đều là hàng chính hãng 100%, nguyên seal, giá đã bao gồm VAT và xuất hóa đơn đầy đủ.\n"
                 ),
                 new PolicyDoc(
                         "warranty-and-returns",
@@ -125,5 +141,51 @@ public class CatalogKnowledgeClient {
                         """
                 )
         );
+    }
+
+    private String buildLiveVoucherSummary() {
+        String defaultSummary = """
+                - Mã giảm giá DUOT10: Giảm 10% giá trị đơn hàng (tối đa 1.000.000đ), áp dụng trực tiếp tại bước thanh toán.
+                - Mã giảm giá FREESHIP: Giảm ngay phí vận chuyển cho đơn hàng.
+                """;
+        if (promotionClient == null) {
+            return defaultSummary;
+        }
+        List<String> activeLines = new ArrayList<>();
+        long probeSubtotal = 20_000_000L;
+        NumberFormat vnd = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
+
+        Boolean duot10Valid = probeVoucher("DUOT10", probeSubtotal, vnd, activeLines,
+                "- Mã giảm giá DUOT10 (đang hoạt động): Giảm 10% giá trị đơn hàng (tối đa 1.000.000đ), ví dụ đơn 20.000.000đ giảm %sđ.\n");
+        Boolean freeshipValid = probeVoucher("FREESHIP", 10_000_000L, vnd, activeLines,
+                "- Mã giảm giá FREESHIP (đang hoạt động): Hỗ trợ giảm phí vận chuyển (%sđ), áp dụng tại bước thanh toán.\n");
+
+        if (duot10Valid == null && freeshipValid == null) {
+            return defaultSummary;
+        }
+        if (activeLines.isEmpty()) {
+            return "- Hiện các mã giảm giá mặc định đang tạm ngưng hoặc đã hết lượt sử dụng; khách hàng có thể kiểm tra mã khuyến mãi trực tiếp tại bước thanh toán.\n";
+        }
+        return String.join("", activeLines);
+    }
+
+    private Boolean probeVoucher(String code, long sampleSubtotal, NumberFormat vnd, List<String> lines, String template) {
+        try {
+            String raw = promotionClient.get()
+                    .uri("/api/vouchers/validate?code={code}&subtotal={subtotal}", code, sampleSubtotal)
+                    .retrieve()
+                    .body(String.class);
+            if (!StringUtils.hasText(raw)) return null;
+            JsonNode node = objectMapper.readTree(raw);
+            boolean valid = node.path("valid").asBoolean(false);
+            if (valid) {
+                long discount = node.path("discountAmount").asLong(0L);
+                lines.add(String.format(template, vnd.format(discount)));
+            }
+            return valid;
+        } catch (Exception ex) {
+            log.debug("Live voucher probe skipped for {}: {}", code, ex.getMessage());
+            return null;
+        }
     }
 }

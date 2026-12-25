@@ -490,6 +490,7 @@ services:
       DUOT_STORE_PRODUCT_URL: http://product-service:8086/product
       DUOT_STORE_PROMOTION_URL: http://promotion-service:8087/promotion
       DUOT_STORE_ORDER_URL: http://order-service:8084/order
+      DUOT_STORE_WARRANTY_URL: http://warranty-service:8090/warranty
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-not-configured}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.0-flash-001}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api}

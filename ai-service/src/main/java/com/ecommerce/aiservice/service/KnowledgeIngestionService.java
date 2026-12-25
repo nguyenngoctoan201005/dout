@@ -253,10 +253,51 @@ public class KnowledgeIngestionService {
         if (StringUtils.hasText(p.brand())) metadata.put("brand", p.brand());
         if (p.priceUnit() != null) metadata.put("priceUnit", p.priceUnit().doubleValue());
         if (p.ramGb() != null) metadata.put("ramGb", p.ramGb());
+        if (p.ssdGb() != null) metadata.put("ssdGb", p.ssdGb());
         if (StringUtils.hasText(p.gpuType())) metadata.put("gpuType", p.gpuType());
+        metadata.put("inStock", p.quantity() != null && p.quantity() > 0);
+        Double weightKg = extractWeightKg(p.specsJson());
+        if (weightKg != null) {
+            metadata.put("weightKg", weightKg);
+        }
 
         String id = productDocumentId(p.productId());
         return new Document(id, sb.toString(), metadata);
+    }
+
+    public void saveFeedback(String rating, String query, String answer, String retrievalMode, Integer productId, String comment) {
+        try {
+            jdbc.update("""
+                    INSERT INTO ai_chat_feedback (rating, user_query, assistant_answer, retrieval_mode, product_id, comment)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    rating.trim().toUpperCase(Locale.ROOT),
+                    query,
+                    answer,
+                    retrievalMode,
+                    productId,
+                    comment
+            );
+        } catch (Exception ex) {
+            log.warn("Could not persist AI chat feedback: {}", ex.getMessage());
+        }
+    }
+
+    private Double extractWeightKg(String specsJson) {
+        if (!StringUtils.hasText(specsJson)) return null;
+        try {
+            JsonNode node = objectMapper.readTree(specsJson);
+            if (node.hasNonNull("weight")) {
+                String raw = node.get("weight").asText("").replace(',', '.');
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*kg", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw);
+                if (m.find()) {
+                    return Double.parseDouble(m.group(1));
+                }
+            }
+        } catch (Exception ignored) {
+            // ignore malformed JSON
+        }
+        return null;
     }
 
     Document toPolicyDocument(PolicyDoc policy) {

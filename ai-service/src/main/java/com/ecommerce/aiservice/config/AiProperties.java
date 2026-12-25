@@ -15,9 +15,37 @@ public class AiProperties {
     private final String productUrl;
     private final String promotionUrl;
     private final String orderUrl;
+    private final String warrantyUrl;
     private final String internalKey;
     private final boolean autoIndexOnStartup;
 
+    public AiProperties(
+            String openrouterApiKey,
+            String openrouterModel,
+            String openrouterBaseUrl,
+            String ollamaBaseUrl,
+            String ollamaEmbeddingModel,
+            String productUrl,
+            String promotionUrl,
+            String orderUrl,
+            String internalKey,
+            boolean autoIndexOnStartup) {
+        this(
+                openrouterApiKey,
+                openrouterModel,
+                openrouterBaseUrl,
+                ollamaBaseUrl,
+                ollamaEmbeddingModel,
+                productUrl,
+                promotionUrl,
+                orderUrl,
+                "http://warranty-service:8090/warranty",
+                internalKey,
+                autoIndexOnStartup
+        );
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public AiProperties(
             @Value("${duot.store.ai.openrouter-api-key:}") String openrouterApiKey,
             @Value("${duot.store.ai.openrouter-model:}") String openrouterModel,
@@ -27,6 +55,7 @@ public class AiProperties {
             @Value("${duot.store.product.url:http://product-service:8086/product}") String productUrl,
             @Value("${duot.store.promotion.url:http://promotion-service:8087/promotion}") String promotionUrl,
             @Value("${duot.store.order.url:http://order-service:8084/order}") String orderUrl,
+            @Value("${duot.store.warranty.url:http://warranty-service:8090/warranty}") String warrantyUrl,
             @Value("${duot.store.stock.key:}") String internalKey,
             @Value("${duot.store.ai.auto-index-on-startup:true}") boolean autoIndexOnStartup) {
         this.openrouterApiKey = openrouterApiKey == null ? "" : openrouterApiKey.trim();
@@ -37,6 +66,7 @@ public class AiProperties {
         this.productUrl = productUrl;
         this.promotionUrl = promotionUrl;
         this.orderUrl = orderUrl;
+        this.warrantyUrl = warrantyUrl;
         this.internalKey = internalKey == null ? "" : internalKey;
         this.autoIndexOnStartup = autoIndexOnStartup;
     }
@@ -61,6 +91,7 @@ public class AiProperties {
     public String productUrl() { return productUrl; }
     public String promotionUrl() { return promotionUrl; }
     public String orderUrl() { return orderUrl; }
+    public String warrantyUrl() { return warrantyUrl; }
     public String internalKey() { return internalKey; }
     public boolean autoIndexOnStartup() { return autoIndexOnStartup; }
 }

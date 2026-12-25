@@ -1,8 +1,10 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import type {
+  AiChatRequestPayload,
   AiChatResponse,
-  AiChatTurn,
   AiCompareResponse,
+  AiFeedbackRequest,
+  AiFeedbackResponse,
   AiGenerateDescriptionResponse,
   AiProductInsightsResponse,
   AiReindexResponse,
@@ -275,7 +277,7 @@ const optionalAuthContext: OptionalAuthContext = {
 };
 
 export const aiApi = {
-  chat: (payload: { message: string; history?: AiChatTurn[]; maxPrice?: number; minRamGb?: number }) =>
+  chat: (payload: AiChatRequestPayload) =>
     executeWithOptionalAuth(optionalAuthContext, async (headers) => {
       try {
         const res = await publicCatalogClient.post<AiChatResponse>("/api/ai/chat", payload, {
@@ -294,7 +296,7 @@ export const aiApi = {
       }
     }),
   streamChat: (
-    payload: { message: string; history?: AiChatTurn[]; maxPrice?: number; minRamGb?: number },
+    payload: AiChatRequestPayload,
     signal?: AbortSignal
   ) =>
     executeWithOptionalAuth(optionalAuthContext, async (headers) => {
@@ -302,7 +304,7 @@ export const aiApi = {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Accept: "text/event-stream",
+          Accept: "text/event-stream, application/json",
           ...headers,
         },
         body: JSON.stringify(payload),
@@ -312,6 +314,8 @@ export const aiApi = {
     }),
   streamChatUrl: () => `${API_BASE_URL}/api/ai/chat/stream`,
   optionalAuthHeaders,
+  feedback: (payload: AiFeedbackRequest) =>
+    publicCatalogClient.post<AiFeedbackResponse>("/api/ai/feedback", payload, { timeout: 10000 }),
   compare: (productIds: number[], useCase?: string) =>
     publicCatalogClient.post<AiCompareResponse>("/api/ai/compare", { productIds, useCase }, { timeout: 60000 }),
   productInsights: (productId: number) =>

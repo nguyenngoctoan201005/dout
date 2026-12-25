@@ -349,28 +349,53 @@ export interface AiRagSourceItem {
   type: "product" | "policy" | "tool" | string;
   productId?: number | null;
   score: number;
-  matchedBy: "HYBRID_RRF" | "VECTOR" | "LEXICAL" | "TOOL" | string;
+  matchedBy: "HYBRID_RRF" | "VECTOR" | "LEXICAL" | "TOOL" | "PAGE_CONTEXT" | string;
 }
 
 export interface AiRagTrace {
-  retrievalMode: "HYBRID_RRF" | "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | string;
+  retrievalMode: "HYBRID_RRF" | "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | "AGENT_TOOL" | "GUARDRAIL_BLOCKED" | string;
   originalQuery: string;
   rewrittenQuery: string;
-  appliedFilters: Record<string, string | number>;
+  appliedFilters: Record<string, string | number | boolean>;
   retrievalLatencyMs: number;
   vectorHits: number;
   lexicalHits: number;
   topSources: AiRagSourceItem[];
 }
 
+export interface AiChatRequestPayload {
+  message: string;
+  history?: AiChatTurn[];
+  minPrice?: number;
+  maxPrice?: number;
+  minRamGb?: number;
+  minSsdGb?: number;
+  currentProductId?: number;
+}
+
 export interface AiChatResponse {
   answer: string;
   recommendedProducts: AiRecommendedProduct[];
   sources: string[];
-  retrievalMode: "HYBRID_RRF" | "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | string;
+  suggestedQuestions?: string[];
+  retrievalMode: "HYBRID_RRF" | "RAG_PGVECTOR" | "KEYWORD_FALLBACK" | "AGENT_TOOL" | "GUARDRAIL_BLOCKED" | string;
   model: string;
   llmConfigured: boolean;
   ragTrace?: AiRagTrace;
+}
+
+export interface AiFeedbackRequest {
+  rating: "UP" | "DOWN";
+  query?: string;
+  answer?: string;
+  retrievalMode?: string;
+  currentProductId?: number;
+  comment?: string;
+}
+
+export interface AiFeedbackResponse {
+  recorded: boolean;
+  rating: string;
 }
 
 export interface AiStatusResponse {

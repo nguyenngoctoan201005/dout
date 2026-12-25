@@ -82,6 +82,8 @@ duot:
       url: ${DUOT_STORE_PROMOTION_URL:http://promotion-service:8087/promotion}
     order:
       url: ${DUOT_STORE_ORDER_URL:http://order-service:8084/order}
+    warranty:
+      url: ${DUOT_STORE_WARRANTY_URL:http://warranty-service:8090/warranty}
     ai:
       openrouter-api-key: ${OPENROUTER_API_KEY:}
       openrouter-model: ${OPENROUTER_MODEL:}
@@ -109,6 +111,7 @@ ecommerce:
     public-paths:
       - /api/ai/chat
       - /api/ai/chat/stream
+      - /api/ai/feedback
       - /api/ai/compare
       - /api/ai/products/*/insights
       - /api/ai/status

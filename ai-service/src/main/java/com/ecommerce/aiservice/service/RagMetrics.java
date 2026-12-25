@@ -27,7 +27,7 @@ public class RagMetrics {
     }
 
     private void preRegisterMetrics() {
-        for (String mode : List.of("HYBRID_RRF", "RAG_PGVECTOR", "KEYWORD_FALLBACK")) {
+        for (String mode : List.of("HYBRID_RRF", "RAG_PGVECTOR", "KEYWORD_FALLBACK", "AGENT_TOOL", "GUARDRAIL_BLOCKED")) {
             Counter.builder("duot_ai_rag_requests_total")
                     .description("Total AI RAG chat requests by retrieval mode and outcome status")
                     .tag("mode", mode)
@@ -46,12 +46,21 @@ public class RagMetrics {
                     .publishPercentileHistogram()
                     .register(registry);
         }
-        for (String tool : List.of("getMyRecentOrders", "validateVoucherCode")) {
+        for (String tool : List.of("getMyRecentOrders", "validateVoucherCode", "getMyWarrantyClaims")) {
             Counter.builder("duot_ai_tool_calls_total")
                     .description("Total Agentic RAG tool invocations")
                     .tag("tool", tool)
                     .register(registry);
         }
+    }
+
+    public void recordFeedback(String rating, String mode) {
+        Counter.builder("duot_ai_feedback_total")
+                .description("User thumbs-up / thumbs-down feedback on AI chat answers")
+                .tag("rating", safe(rating).toUpperCase())
+                .tag("mode", safe(mode))
+                .register(registry)
+                .increment();
     }
 
     public void recordRequest(String mode, String status) {

@@ -444,4 +444,321 @@ class RagChatServiceTest {
         assertThat(response.recommendedProducts()).isNotEmpty();
         assertThat(response.recommendedProducts().getFirst().productTitle()).isEqualTo("Dell Gaming G15 5530 i5");
     }
+
+    @Test
+    void parsesDecimalRangeMinPriceSsdScreenWeightAndInStockFilters() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct oledLight = new CatalogProduct(
+                601, "ASUS Zenbook 14 OLED UX3405", "/products/demo.png", "SKU-601",
+                BigDecimal.valueOf(18_500_000L), BigDecimal.valueOf(20_000_000L),
+                4.9, 10, 24, "{\"weight\":\"1.28 kg\",\"battery\":\"75 Wh\"}", 6,
+                new CatalogCategory(2, "Laptop văn phòng"), "Màn OLED siêu nhẹ", "ASUS",
+                "Intel Core Ultra 5 125H", "Intel Arc", "integrated", 16, 1024, "14 inch 2.8K OLED 120Hz"
+        );
+        CatalogProduct heavyOutStock = new CatalogProduct(
+                602, "ASUS Vivobook 15 OLED", "/products/demo.png", "SKU-602",
+                BigDecimal.valueOf(17_900_000L), BigDecimal.valueOf(19_000_000L),
+                4.5, 4, 12, "{\"weight\":\"1.75 kg\"}", 0,
+                new CatalogCategory(2, "Laptop văn phòng"), "Màn 15.6 OLED", "ASUS",
+                "Intel Core i5-13500H", "Intel Iris Xe", "integrated", 16, 512, "15.6 inch FHD OLED"
+        );
+        CatalogProduct tooCheap = sampleLaptop(603, "ASUS Vivobook Go 14", "ASUS", 11_990_000L, "integrated");
+
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(oledLight, heavyOutStock, tooCheap));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+        ChatResponse response = service.chat(new ChatRequest(
+                "Tìm laptop từ 15.5 đến 20.5 triệu SSD 1TB màn 14 inch OLED dưới 1.4kg còn hàng",
+                List.of(), null, null
+        ));
+
+        assertThat(response.ragTrace().appliedFilters())
+                .containsEntry("minPrice", 15_500_000L)
+                .containsEntry("maxPrice", 20_500_000L)
+                .containsEntry("minSsdGb", 1024)
+                .containsEntry("screenInch", 14)
+                .containsEntry("screenFeature", "oled")
+                .containsEntry("maxWeightKg", 1.4)
+                .containsEntry("inStockOnly", true);
+        assertThat(response.recommendedProducts()).extracting("productId").containsExactly(601);
+        assertThat(response.suggestedQuestions()).isNotEmpty();
+    }
+
+    @Test
+    void dropsPriorDedicatedGpuFilterWhenUserPivotsFromGamingToOfficeThinLight() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct gaming = new CatalogProduct(
+                701, "Acer Nitro V 15", "/products/demo.png", "SKU-701",
+                BigDecimal.valueOf(21_990_000L), null, 4.7, 9, 12, "{\"weight\":\"2.15 kg\"}", 5,
+                new CatalogCategory(3, "Laptop gaming"), "Gaming RTX", "Acer",
+                "Core i5-13420H", "NVIDIA GeForce RTX 4050", "dedicated", 16, 512, "15.6 FHD 144Hz"
+        );
+        CatalogProduct ultrabook = new CatalogProduct(
+                702, "HP Pavilion Aero 13", "/products/demo.png", "SKU-702",
+                BigDecimal.valueOf(17_890_000L), null, 4.9, 15, 12, "{\"weight\":\"0.97 kg\",\"battery\":\"43 Wh\"}", 5,
+                new CatalogCategory(2, "Laptop văn phòng"), "Siêu nhẹ dưới 1kg", "HP",
+                "Ryzen 5 7535U", "AMD Radeon 660M", "integrated", 16, 512, "13.3 WUXGA"
+        );
+
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(gaming, ultrabook));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        List<ChatTurn> history = List.of(
+                new ChatTurn("user", "Tư vấn laptop gaming RTX dưới 25 triệu"),
+                new ChatTurn("assistant", "Gợi ý Acer Nitro V 15 RTX 4050.")
+        );
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+        ChatResponse response = service.chat(new ChatRequest(
+                "Thôi đổi sang máy văn phòng mỏng nhẹ nhé", history, null, null
+        ));
+
+        assertThat(response.ragTrace().appliedFilters())
+                .containsEntry("maxPrice", 25_000_000L)
+                .doesNotContainKey("gpuType");
+        assertThat(response.recommendedProducts()).isNotEmpty();
+        assertThat(response.recommendedProducts().getFirst().productId()).isEqualTo(702);
+    }
+
+    @Test
+    void doesNotLockSingleBrandWhenComparingTwoBrandsAndSupportsPageProductContext() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct macbook = sampleLaptop(801, "Apple MacBook Air 13 M2", "Apple", 23_490_000L, "integrated");
+        CatalogProduct thinkpad = sampleLaptop(802, "Lenovo ThinkPad E14 Gen 6", "Lenovo", 21_490_000L, "integrated");
+        CatalogProduct budget = sampleLaptop(803, "Acer Aspire Lite 14", "Acer", 12_490_000L, "integrated");
+
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(macbook, thinkpad, budget));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+
+        // Multi-brand query keeps brand filter unlocked so both Apple and Lenovo appear
+        ChatResponse multiBrand = service.chat(new ChatRequest("So sánh MacBook Air và ThinkPad E14", List.of(), null, null));
+        assertThat(multiBrand.ragTrace().appliedFilters()).doesNotContainKey("brand");
+        assertThat(multiBrand.recommendedProducts()).extracting("productId").contains(801, 802);
+
+        // Page-context query: "Máy này còn hàng không?" focuses on currentProductId=801
+        ChatResponse pageFocused = service.chat(new ChatRequest(
+                "Máy này chạy lập trình ổn không?", List.of(), null, null, null, null, 801
+        ));
+        assertThat(pageFocused.recommendedProducts()).extracting("productId").containsExactly(801);
+        assertThat(pageFocused.ragTrace().topSources().getFirst().matchedBy()).isEqualTo("PAGE_CONTEXT");
+
+        // Page-context alternative query: "Tìm mẫu khác rẻ hơn máy này" caps maxPrice below 801's price and excludes 801
+        ChatResponse cheaperAlt = service.chat(new ChatRequest(
+                "Tìm mẫu khác rẻ hơn máy này", List.of(), null, null, null, null, 801
+        ));
+        assertThat(cheaperAlt.recommendedProducts()).extracting("productId").doesNotContain(801);
+        assertThat(cheaperAlt.recommendedProducts()).extracting("productId").contains(802);
+    }
+
+    @Test
+    void invokesDynamicVoucherAndPersonalWarrantyTools() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+        AgentToolsFactory toolsFactory = mock(AgentToolsFactory.class);
+        AgentToolsFactory.UserScopedTools scopedTools = mock(AgentToolsFactory.UserScopedTools.class);
+
+        when(toolsFactory.forUser(any())).thenReturn(scopedTools);
+        when(scopedTools.validateVoucherCode("SALE500", 18_500_000L))
+                .thenReturn("Mã SALE500 HỢP LỆ cho đơn 18.500.000 VND: được giảm 500.000 VND.");
+        when(scopedTools.getMyWarrantyClaims())
+                .thenReturn("Phiếu bảo hành #12 | Trạng thái: RECEIVED");
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of());
+        when(catalogClient.storePolicies()).thenReturn(List.of());
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, toolsFactory, props("", ""));
+
+        ChatResponse voucherRes = service.chat(new ChatRequest("Kiểm tra mã giảm giá SALE500 cho đơn 18,5 triệu", List.of(), null, null));
+        verify(scopedTools).validateVoucherCode("SALE500", 18_500_000L);
+        assertThat(voucherRes.retrievalMode()).isEqualTo("AGENT_TOOL");
+        assertThat(voucherRes.sources()).contains("promotion-service (SALE500)");
+
+        ChatResponse warrantyRes = service.chat(new ChatRequest("Tiến độ phiếu bảo hành của tôi tới đâu rồi?", List.of(), null, null), "Bearer token");
+        verify(scopedTools).getMyWarrantyClaims();
+        assertThat(warrantyRes.retrievalMode()).isEqualTo("AGENT_TOOL");
+        assertThat(warrantyRes.sources()).contains("warranty-service (Phiếu bảo hành)");
+        assertThat(warrantyRes.recommendedProducts()).isEmpty();
+    }
+
+    @Test
+    void ranksGlobalCatalogForSuperlativesAndResolvesHistoryProductsForFollowUpComparison() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct katana = new CatalogProduct(
+                99, "MSI Katana 15 B13VFK", "/products/demo.png", "DUOT-CAT-099",
+                BigDecimal.valueOf(28_490_000L), null, 4.7, 8, 24, "{\"weight\":\"2.25 kg\"}", 7,
+                new CatalogCategory(3, "Laptop gaming"), "Gaming", "MSI",
+                "Intel Core i7-13620H", "NVIDIA GeForce RTX 4060", "dedicated", 16, 1024, "15.6 inch FHD 144Hz"
+        );
+        CatalogProduct legion = new CatalogProduct(
+                84, "Lenovo Legion Pro 5 16IRX9", "/products/demo.png", "DUOT-CAT-084",
+                BigDecimal.valueOf(48_490_000L), null, 4.9, 5, 24, "{\"weight\":\"2.50 kg\"}", 3,
+                new CatalogCategory(3, "Laptop gaming"), "Flagship gaming", "Lenovo",
+                "Intel Core i9-14900HX", "NVIDIA GeForce RTX 4070", "dedicated", 32, 1024, "16 inch WQXGA 240Hz"
+        );
+        CatalogProduct macPro = new CatalogProduct(
+                46, "Apple MacBook Pro 14 inch M3 Pro", "/products/demo.png", "DUOT-CAT-046",
+                BigDecimal.valueOf(48_990_000L), null, 4.9, 6, 12, "{\"weight\":\"1.61 kg\"}", 3,
+                new CatalogCategory(2, "Laptop văn phòng"), "Pro", "Apple",
+                "Apple M3 Pro 11 nhân", "Apple GPU 14 nhân", "integrated", 18, 512, "14.2 inch Liquid Retina XDR 120Hz"
+        );
+        CatalogProduct predator = new CatalogProduct(
+                89, "Acer Predator Helios Neo 16 PHN16-72", "/products/demo.png", "DUOT-CAT-089",
+                BigDecimal.valueOf(47_990_000L), null, 4.8, 4, 24, "{\"weight\":\"2.80 kg\"}", 3,
+                new CatalogCategory(3, "Laptop gaming"), "Flagship Acer", "Acer",
+                "Intel Core i9-14900HX", "NVIDIA GeForce RTX 4070", "dedicated", 32, 1024, "16 inch WQXGA 240Hz"
+        );
+        CatalogProduct aero = new CatalogProduct(
+                33, "HP Pavilion Aero 13-be2098AU", "/products/demo.png", "DUOT-CAT-033",
+                BigDecimal.valueOf(17_890_000L), null, 4.9, 10, 12, "{\"weight\":\"0.97 kg\"}", 5,
+                new CatalogCategory(1, "Laptop học tập"), "Siêu nhẹ", "HP",
+                "AMD Ryzen 5 7535U", "AMD Radeon 660M", "integrated", 16, 512, "13.3 inch WUXGA"
+        );
+
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(katana, legion, macPro, predator, aero));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        RagChatService service = new RagChatService(ChatClient.builder(chatModel), vectorStore, catalogClient, null, props("", ""));
+
+        // 1. Strongest in store -> Legion Pro 5 / Predator (i9-14900HX + RTX 4070 + 32GB), NOT Katana 15
+        ChatResponse strongest = service.chat(new ChatRequest("laptop có cấu hình mạnh nhất cửa hàng", List.of(), null, null));
+        assertThat(strongest.ragTrace().appliedFilters()).containsEntry("sortBy", "STRONGEST");
+        assertThat(strongest.recommendedProducts().getFirst().productId()).isIn(84, 89);
+
+        // 2. Most expensive in store -> MacBook Pro 14 M3 Pro (48.99M)
+        ChatResponse priciest = service.chat(new ChatRequest("laptop có giá đắt nhất cửa hàng", List.of(), null, null));
+        assertThat(priciest.ragTrace().appliedFilters()).containsEntry("sortBy", "MOST_EXPENSIVE");
+        assertThat(priciest.recommendedProducts().getFirst().productId()).isEqualTo(46);
+
+        // 3. Lightest in store -> HP Pavilion Aero 13 (0.97kg)
+        ChatResponse lightest = service.chat(new ChatRequest("laptop nhẹ nhất cửa hàng", List.of(), null, null));
+        assertThat(lightest.ragTrace().appliedFilters()).containsEntry("sortBy", "LIGHTEST");
+        assertThat(lightest.recommendedProducts().getFirst().productId()).isEqualTo(33);
+
+        // 4. "2 máy trên máy nào mạnh hơn" pins BOTH products from assistant history
+        List<ChatTurn> history = List.of(
+                new ChatTurn("user", "laptop có cấu hình mạnh nhất cửa hàng"),
+                new ChatTurn("assistant", "MSI Katana 15 B13VFK – 28.490.000đ"),
+                new ChatTurn("user", "laptop có giá đắt nhất cửa hàng"),
+                new ChatTurn("assistant", "Acer Predator Helios Neo 16 PHN16-72 – 47.990.000đ")
+        );
+        ChatResponse comparePrev = service.chat(new ChatRequest("2 máy trên máy nào mạnh hơn", history, null, null));
+        assertThat(comparePrev.recommendedProducts()).extracting("productId").contains(99, 89);
+
+        // 5. Challenge turn mentioning "MSI Katana 15" + "cấu hình mạnh nhất" does NOT lock brand=MSI
+        ChatResponse challenge = service.chat(new ChatRequest(
+                "vậy tại sao tôi nói đưa ra laptop có cấu hình mạnh nhất bạn lại đưa ra là MSI Katana 15",
+                history, null, null
+        ));
+        assertThat(challenge.ragTrace().appliedFilters()).doesNotContainKey("brand");
+        assertThat(challenge.ragTrace().appliedFilters()).containsEntry("sortBy", "STRONGEST");
+        assertThat(challenge.recommendedProducts()).extracting("productId").contains(84);
+    }
+
+    @Test
+    void cachesShippingFreeshipPolicyFaqAndKeepsDedicatedGpuForGamingPageAlternatives() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+        AgentToolsFactory toolsFactory = mock(AgentToolsFactory.class);
+
+        CatalogProduct gamingCurrent = sampleLaptop(901, "Gigabyte G5 MF5", "Gigabyte", 22_490_000L, "dedicated");
+        CatalogProduct gamingCheaper = sampleLaptop(902, "MSI Cyborg 15 A12VE", "MSI", 20_490_000L, "dedicated");
+        CatalogProduct officeCheaper = sampleLaptop(903, "Acer Aspire 3 A315", "Acer", 11_290_000L, "integrated");
+
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(gamingCurrent, gamingCheaper, officeCheaper));
+        when(catalogClient.storePolicies()).thenReturn(List.of(
+                new com.ecommerce.aiservice.dto.AiDtos.PolicyDoc("ship", "Vận chuyển", "Freeship đơn từ 15.000.000đ")
+        ));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+                new org.springframework.ai.chat.model.ChatResponse(List.of(new Generation(
+                        new AssistantMessage("Đơn từ 15.000.000đ được miễn phí vận chuyển toàn quốc.")
+                )))
+        );
+
+        RagChatService service = new RagChatService(
+                ChatClient.builder(chatModel), vectorStore, catalogClient, toolsFactory,
+                props("test-openrouter-key", "google/gemini-2.0-flash-001")
+        );
+
+        // 1. Shipping policy with word "freeship" stays pure policy FAQ & hits cache on 2nd call
+        String faq = "Phí vận chuyển tiêu chuẩn và điều kiện freeship tại DuoT Store là gì?";
+        ChatResponse first = service.chat(new ChatRequest(faq, List.of(), null, null));
+        ChatResponse second = service.chat(new ChatRequest(faq, List.of(), null, null));
+        assertThat(first.retrievalMode()).isNotEqualTo("AGENT_TOOL");
+        assertThat(second.answer()).isEqualTo(first.answer());
+        verify(chatModel, times(1)).call(any(Prompt.class));
+
+        // 2. Page-context "cheaper alternative" while viewing a gaming laptop preserves dedicated GPU segment
+        ChatResponse alt = service.chat(new ChatRequest(
+                "Tìm mẫu khác rẻ hơn máy này một chút", List.of(), null, null, null, null, 901
+        ));
+        assertThat(alt.ragTrace().appliedFilters()).containsEntry("gpuType", "dedicated");
+        assertThat(alt.recommendedProducts()).extracting("productId").containsExactly(902);
+    }
+
+    @Test
+    void acceptsLongAssistantHistoryTurnsOver2000CharsAndTrimsPromptHistorySafely() {
+        ChatModel chatModel = mock(ChatModel.class);
+        VectorStore vectorStore = mock(VectorStore.class);
+        CatalogKnowledgeClient catalogClient = mock(CatalogKnowledgeClient.class);
+
+        CatalogProduct laptop = sampleLaptop(910, "Dell Latitude 5440", "Dell", 24_990_000L, "integrated");
+        when(catalogClient.fetchAllProducts()).thenReturn(List.of(laptop));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+                new org.springframework.ai.chat.model.ChatResponse(List.of(new Generation(
+                        new AssistantMessage("Dell Latitude 5440 có bảo hành 24 tháng.")
+                )))
+        );
+
+        String longAssistantReply = ("- **Dell Latitude 5440** – 24.990.000đ | RAM 16GB | SSD 512GB.\n").repeat(60);
+        assertThat(longAssistantReply.length()).isGreaterThan(3000);
+
+        ChatRequest req = new ChatRequest(
+                "Máy nào bảo hành lâu nhất trong các máy trên?",
+                List.of(
+                        new ChatTurn("user", "So sánh 4 mẫu laptop văn phòng dưới 25 triệu"),
+                        new ChatTurn("assistant", longAssistantReply)
+                ),
+                null,
+                null
+        );
+
+        try (var validatorFactory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var violations = validatorFactory.getValidator().validate(req);
+            assertThat(violations).isEmpty();
+        }
+
+        RagChatService service = new RagChatService(
+                ChatClient.builder(chatModel), vectorStore, catalogClient, null,
+                props("test-openrouter-key", "google/gemini-2.0-flash-001")
+        );
+        ChatResponse res = service.chat(req);
+        assertThat(res.answer()).contains("Dell Latitude 5440");
+
+        org.mockito.ArgumentCaptor<Prompt> promptCaptor = org.mockito.ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).call(promptCaptor.capture());
+        boolean assistantHistoryTrimmed = promptCaptor.getValue().getInstructions().stream()
+                .filter(m -> m instanceof AssistantMessage)
+                .map(org.springframework.ai.chat.messages.Message::getText)
+                .allMatch(text -> text != null && text.length() <= 2403);
+        assertThat(assistantHistoryTrimmed).isTrue();
+    }
 }

@@ -20,6 +20,7 @@ export type AiBlock =
   | { type: "spacer" }
   | { type: "divider" }
   | { type: "quoteGroup"; lines: AiQuoteLine[] }
+  | { type: "table"; headers: string[]; rows: string[][] }
   | { type: "heading"; content: string }
   | {
       type: "productHeader";
@@ -59,19 +60,50 @@ export function normalizeAiText(raw: string): string {
     .replace(/\u2011/g, "-")
     // Convert narrow/non-breaking spaces inside grouped numbers (e.g. 9 990 000 -> 9.990.000)
     .replace(/(\d)[\u00a0\u202f](?=\d{3}\b)/g, "$1.")
-    // Normalize plain spaces in VND prices like "9 990 000 VND" or "14 790 000 đ"
-    .replace(/\b(\d{1,3}(?: \d{3})+)(?=[\u00a0\u202f ]?(?:VND|VNĐ|đ|₫)(?:\b|[^\wÀ-ỹ]|$))/gi, (m) =>
+    // Normalize plain spaces in VND prices like "9 990 000 VND" or "**15 000 000 đ**"
+    .replace(/\b(\d{1,3}(?: \d{3})+)(?=[\u00a0\u202f ]?(?:VND|VNĐ|đ|₫)(?![A-Za-zÀ-ỹ]))/gi, (m) =>
       m.replace(/ /g, ".")
     )
     // Normalize remaining non-breaking spaces to normal spaces
     .replace(/[\u00a0\u202f]/g, " ")
-    // Remove stray space before % (e.g. "10 %" -> "10%") and before đ (e.g. "15.000.000 đ" -> "15.000.000đ")
+    // Pull trailing currency/percent symbols inside bold/italic markers when split like "**15.000.000** đ" or "**10** %"
+    .replace(/(\d)(\*{1,3})[ ]+(đ|₫)(?![A-Za-zÀ-ỹ])/gi, "$1$3$2")
+    .replace(/(\d)(\*{1,3})[ ]+%/g, "$1%$2")
+    // Remove stray space before % (e.g. "10 %" -> "10%") and before đ/₫ (e.g. "**15.000.000 đ**" -> "**15.000.000đ**")
     .replace(/(\d)[ ]+%/g, "$1%")
-    .replace(/(\d)[ ]+(đ|₫)(?=$|[\s.,;!?)\]])/gi, "$1$2")
-    // Remove stray spaces before colons, commas, semicolons (e.g. "RAM : 16 GB" -> "RAM: 16 GB")
-    .replace(/([A-Za-zÀ-ỹ0-9)*`])[ ]+([:,;])/g, "$1$2")
+    .replace(/(\d)[ ]+(đ|₫)(?![A-Za-zÀ-ỹ])/gi, "$1$2")
+    // Remove stray spaces before colons, commas, semicolons, exclamation/question marks, and single periods
+    .replace(/([A-Za-zÀ-ỹ0-9)*`])[ ]+([:,;!?])/g, "$1$2")
+    .replace(/([A-Za-zÀ-ỹ0-9)*`])[ ]+\.(?!\.)/g, "$1.")
     // Ensure a single space after colon when followed by text/digits (skip URLs like http:// and times like 8:00)
     .replace(/([A-Za-zÀ-ỹ*])[ ]*:[ ]*(?=[A-Za-zÀ-ỹ0-9])/g, "$1: ");
+}
+
+const NON_BREAKING_UNIT_RE =
+  /(\d)[ ]+(VND|VNĐ|đồng|dong|triệu|trieu|tr|củ|cu|GB|TB|MB|Hz|GHz|MHz|Wh|W|kg|g|inch|in|mm|cm|tháng|thang|ngày|ngay|năm|nam|phút|phut|giờ|gio|sao|nhân|nhan|luồng|luong|chiếc|chiec|máy|may|lượt|luot|sRGB|nits)(?![A-Za-zÀ-ỹ0-9])/gi;
+
+const CHAINED_SPEC_UNIT_RE = /(\b(?:GB|TB))[ ]+(RAM|SSD|NVMe)\b/gi;
+
+const MODEL_NUMBER_PAIR_RE =
+  /\b(Core|Ultra|Ryzen|RTX|GTX|RX|Apple|Gen|Windows|USB|HDMI|DDR|LPDDR|Wi-Fi)[ ]+(i[3579]|M[1-4]|4\d{3}|3\d{3}|2\d{3}|1\d{3}|[0-9]{1,2}[A-Za-z]?)\b/gi;
+
+const HOTLINE_PAIR_RE = /\b(1[89]00)[ ]+(\d{4})\b/g;
+
+/**
+ * Replaces breakable spaces between numbers/operators/models and their units with
+ * non-breaking spaces (\u00a0) so narrow chat bubbles never orphan "đ", "VND", "GB",
+ * "tháng", "kg", etc. onto the next line.
+ */
+export function preventOrphanUnitBreaks(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/(\d)[ ]+(đ|₫)(?![A-Za-zÀ-ỹ])/gi, "$1$2")
+    .replace(/(\d)[ ]+%/g, "$1%")
+    .replace(NON_BREAKING_UNIT_RE, "$1\u00a0$2")
+    .replace(CHAINED_SPEC_UNIT_RE, "$1\u00a0$2")
+    .replace(/([≥≤><~])[ ]+(?=\d)/g, "$1\u00a0")
+    .replace(HOTLINE_PAIR_RE, "$1\u00a0$2")
+    .replace(MODEL_NUMBER_PAIR_RE, "$1\u00a0$2");
 }
 
 function stripAllAsterisks(s: string): string {
@@ -222,6 +254,34 @@ function classifyQuoteLine(rawContent: string, isFirstInGroup: boolean): AiQuote
   return { kind: "text", content: trimmed };
 }
 
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  return /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(trimmed) || /^\|(?:\s*:?-{2,}:?\s*\|)+$/.test(trimmed);
+}
+
+function splitTableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isPipeTableRow(line: string, nextLine: string, inTable: boolean): boolean {
+  if (!line || line.startsWith(">") || /^[-*•]\s+/.test(line) || /^#{1,4}\s+/.test(line)) {
+    return false;
+  }
+  const pipeCount = (line.match(/\|/g) || []).length;
+  if (pipeCount === 0) return false;
+  if (line.startsWith("|")) {
+    return pipeCount >= 2 || (inTable && pipeCount >= 1);
+  }
+  if (nextLine && isTableSeparatorLine(nextLine)) {
+    return true;
+  }
+  if (inTable && pipeCount >= 1) {
+    return true;
+  }
+  return false;
+}
+
 export function parseAiBlocks(rawText: string): AiBlock[] {
   const normalized = normalizeAiText(rawText);
   const lines = normalized.split(/\r?\n/);
@@ -246,9 +306,12 @@ export function parseAiBlocks(rawText: string): AiBlock[] {
           break;
         }
       }
-      // If we are between two blockquote lines (`> ...` blank `> ...`), keep them inside the same quoteGroup
+      // Keep consecutive blockquotes or table rows unified across stray blank lines
       const prev = blocks[blocks.length - 1];
       if (prev?.type === "quoteGroup" && nextLine.startsWith(">")) {
+        continue;
+      }
+      if (prev?.type === "table" && (nextLine.startsWith("|") || isTableSeparatorLine(nextLine))) {
         continue;
       }
       const nextStripped = nextLine.replace(/^[-*•]\s+/, "");
@@ -261,12 +324,47 @@ export function parseAiBlocks(rawText: string): AiBlock[] {
       continue;
     }
 
-    if (/^\|?[-:\s|]+\|?$/.test(line) && line.includes("---")) {
-      if (!line.includes("|")) {
-        blocks.push({ type: "divider" });
-      }
+    if (isTableSeparatorLine(line)) {
       inBulletItem = false;
       continue;
+    }
+
+    if (/^[-:\s]+$/.test(line) && line.includes("---")) {
+      blocks.push({ type: "divider" });
+      inBulletItem = false;
+      continue;
+    }
+
+    // Parse Markdown pipe tables into structured table blocks instead of raw `|` text
+    const prevBlock = blocks[blocks.length - 1];
+    const inTable = prevBlock?.type === "table";
+    let nextNonEmptyLine = "";
+    for (let j = i + 1; j < lines.length; j++) {
+      const candidate = lines[j].trim();
+      if (candidate) {
+        nextNonEmptyLine = candidate;
+        break;
+      }
+    }
+    if (isPipeTableRow(line, nextNonEmptyLine, inTable)) {
+      inBulletItem = false;
+      currentItemHasSubContent = false;
+      prevItemHadSubContent = false;
+      const cells = splitTableCells(line);
+      if (cells.length >= 2) {
+        if (inTable && prevBlock.type === "table") {
+          const width = prevBlock.headers.length;
+          const normalizedRow = Array.from({ length: width }, (_, idx) => cells[idx] ?? "");
+          prevBlock.rows.push(normalizedRow);
+        } else {
+          blocks.push({
+            type: "table",
+            headers: cells.map((h) => stripAllAsterisks(h)),
+            rows: [],
+          });
+        }
+        continue;
+      }
     }
 
     // Group consecutive blockquote lines into a single callout box
@@ -309,11 +407,17 @@ export function parseAiBlocks(rawText: string): AiBlock[] {
 
         const prodMatch = content.match(PRODUCT_HEADER_RE);
         if (prodMatch) {
+          const cleanedRest = prodMatch[3]
+            .trim()
+            .replace(/^\*{1,3}\s*/, "")
+            .replace(/^[–—,:;-]\s*/, "")
+            .replace(/^\*{1,3}$/, "")
+            .trim();
           blocks.push({
             type: "productHeader",
             title: stripAllAsterisks(prodMatch[1]),
             price: prodMatch[2].trim(),
-            rest: prodMatch[3].trim().replace(/^[–—,;-]\s*/, ""),
+            rest: cleanedRest,
             isTopItemStart,
           });
         } else {
@@ -370,4 +474,82 @@ export function parseAiBlocks(rawText: string): AiBlock[] {
   }
 
   return blocks;
+}
+
+function normalizeMatchKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[*`"']/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function matchRecommendedProduct<T extends { productId: number; productTitle: string }>(
+  headerTitle: string,
+  products?: T[]
+): T | undefined {
+  if (!headerTitle || !products || products.length === 0) return undefined;
+  const target = normalizeMatchKey(headerTitle);
+  if (target.length < 4) return undefined;
+
+  for (const item of products) {
+    if (normalizeMatchKey(item.productTitle) === target) {
+      return item;
+    }
+  }
+
+  for (const item of products) {
+    const candidate = normalizeMatchKey(item.productTitle);
+    if (candidate.length >= 6 && (candidate.includes(target) || target.includes(candidate))) {
+      return item;
+    }
+  }
+
+  const targetTokens = target.split(" ").filter((t) => t.length >= 2);
+  if (targetTokens.length < 2) return undefined;
+
+  let best: T | undefined;
+  let bestScore = 0;
+  for (const item of products) {
+    const candidateTokens = new Set(normalizeMatchKey(item.productTitle).split(" ").filter((t) => t.length >= 2));
+    if (candidateTokens.size === 0) continue;
+    let overlap = 0;
+    for (const tok of targetTokens) {
+      if (candidateTokens.has(tok)) overlap += 1;
+    }
+    const ratio = overlap / Math.min(targetTokens.length, candidateTokens.size);
+    if (overlap >= 2 && ratio >= 0.75 && ratio > bestScore) {
+      bestScore = ratio;
+      best = item;
+    }
+  }
+  return best;
+}
+
+export const MAX_AI_HISTORY_TURNS = 6;
+export const MAX_AI_HISTORY_TURN_CHARS = 1800;
+
+export function sanitizeChatHistory<
+  T extends { role: "user" | "assistant"; content: string; isError?: boolean }
+>(
+  messages: T[],
+  maxTurns = MAX_AI_HISTORY_TURNS,
+  maxCharsPerTurn = MAX_AI_HISTORY_TURN_CHARS
+): Array<{ role: "user" | "assistant"; content: string }> {
+  return messages
+    .filter((m) => !m.isError && typeof m.content === "string" && m.content.trim().length > 0)
+    .slice(-maxTurns)
+    .map((m) => {
+      const trimmed = m.content.trim();
+      if (trimmed.length <= maxCharsPerTurn) {
+        return { role: m.role, content: trimmed };
+      }
+      return {
+        role: m.role,
+        content: `${trimmed.slice(0, Math.max(1, maxCharsPerTurn - 3)).trimEnd()}...`,
+      };
+    });
 }
