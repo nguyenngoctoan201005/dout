@@ -1,5 +1,7 @@
 # DuoT Store — Nền tảng thương mại điện tử kinh doanh laptop
 
+[![CI — Build, Test & Security](https://github.com/nguyenngoctoan201005/dout/actions/workflows/ci.yml/badge.svg)](https://github.com/nguyenngoctoan201005/dout/actions/workflows/ci.yml)
+
 **DuoT Store** là hệ thống thương mại điện tử chuyên kinh doanh laptop được xây dựng theo kiến trúc **9 Microservices (Java 21 / Spring Boot 3.3.5 / Spring AI 1.0.0 / Spring Kafka)** kết hợp **Frontend Monorepo (Next.js 16 / React 19 / Tailwind CSS v4)**, định tuyến tập trung qua **Apache APISIX**, xác thực **Keycloak OIDC (PKCE S256)**, truyền sự kiện bất đồng bộ qua **Apache Kafka 3.9 (KRaft)**, tư vấn **AI RAG (OpenRouter + Ollama `bge-m3:latest` + PostgreSQL `pgvector`)** và gửi email thực tế trên môi trường local qua **Mailpit**.
 
 ---

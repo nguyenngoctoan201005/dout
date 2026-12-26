@@ -13,9 +13,6 @@ on:
         required: false
         type: string
         default: "21"
-    secrets:
-      GHCR_TOKEN:
-        required: true
 
 env:
   REGISTRY: ghcr.io
@@ -46,7 +43,7 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           IMAGE="ghcr.io/${OWNER}/${{ inputs.service }}"
-          echo "image=${IMAGE}" >> $GITHUB_OUTPUT
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
 
           SHORT_SHA="${GITHUB_SHA::7}"
           if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
@@ -54,7 +51,7 @@ jobs:
           else
             TAGS="${{ github.ref_name }},sha-${SHORT_SHA}"
           fi
-          echo "tags=${TAGS}" >> $GITHUB_OUTPUT
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -62,7 +59,7 @@ jobs:
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN }}
+          password: ${{ github.token }}
 
       - name: Stagger start to reduce GHCR rate-limit contention
         if: github.event_name != 'pull_request'
